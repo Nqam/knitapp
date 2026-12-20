@@ -1,0 +1,376 @@
+package com.nqam.knitapp.drawing
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import com.nqam.knitapp.domain.model.AnnotationOrientation
+import com.nqam.knitapp.domain.model.CalculatedPattern
+import com.nqam.knitapp.domain.model.DimensionAnnotation
+import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.PiecePattern
+import kotlin.math.max
+import kotlin.math.min
+
+enum class BlueprintStyle(val titleRu: String) {
+    PAPER("Светлая бумага"),
+    BLUEPRINT("Инженерный чертеж"),
+    HIGH_CONTRAST("Высокий контраст"),
+}
+
+data class DrawingThemeColors(
+    val background: Int,
+    val gridMinor: Int,
+    val gridMajor: Int,
+    val fill: Int,
+    val stroke: Int,
+    val guide: Int,
+    val centerAxis: Int,
+    val dimensionLine: Int,
+    val labelBg: Int,
+    val labelText: Int,
+    val titleText: Int,
+    val subtitleText: Int,
+)
+
+object PatternDrawingRenderer {
+
+    fun themeColorsFor(style: BlueprintStyle): DrawingThemeColors = when (style) {
+        BlueprintStyle.PAPER -> DrawingThemeColors(
+            background = Color.parseColor("#FCFBF8"),
+            gridMinor = Color.parseColor("#ECE8DF"),
+            gridMajor = Color.parseColor("#DDD6C8"),
+            fill = Color.parseColor("#189B4D3A"),
+            stroke = Color.parseColor("#2B211E"),
+            guide = Color.parseColor("#9B4D3A"),
+            centerAxis = Color.parseColor("#7D746B"),
+            dimensionLine = Color.parseColor("#3D5A80"),
+            labelBg = Color.parseColor("#F5F1E9"),
+            labelText = Color.parseColor("#1F2A38"),
+            titleText = Color.parseColor("#2B211E"),
+            subtitleText = Color.parseColor("#6B625A"),
+        )
+        BlueprintStyle.BLUEPRINT -> DrawingThemeColors(
+            background = Color.parseColor("#102A43"),
+            gridMinor = Color.parseColor("#1B3B5A"),
+            gridMajor = Color.parseColor("#244D73"),
+            fill = Color.parseColor("#2248CAE4"),
+            stroke = Color.parseColor("#FFFFFF"),
+            guide = Color.parseColor("#90E0EF"),
+            centerAxis = Color.parseColor("#64B5F6"),
+            dimensionLine = Color.parseColor("#FFD166"),
+            labelBg = Color.parseColor("#163859"),
+            labelText = Color.parseColor("#FFF8E7"),
+            titleText = Color.parseColor("#FFFFFF"),
+            subtitleText = Color.parseColor("#BCCCDC"),
+        )
+        BlueprintStyle.HIGH_CONTRAST -> DrawingThemeColors(
+            background = Color.WHITE,
+            gridMinor = Color.parseColor("#EEEEEE"),
+            gridMajor = Color.parseColor("#CCCCCC"),
+            fill = Color.parseColor("#12000000"),
+            stroke = Color.BLACK,
+            guide = Color.parseColor("#B00020"),
+            centerAxis = Color.parseColor("#555555"),
+            dimensionLine = Color.parseColor("#0D47A1"),
+            labelBg = Color.WHITE,
+            labelText = Color.BLACK,
+            titleText = Color.BLACK,
+            subtitleText = Color.parseColor("#333333"),
+        )
+    }
+
+    fun drawAllPiecesGrid(
+        canvas: Canvas,
+        bounds: RectF,
+        pattern: CalculatedPattern,
+        style: BlueprintStyle,
+        unitMode: DrawingUnitMode,
+        showGrid: Boolean,
+        textScale: Float = 1f,
+    ) {
+        val colors = themeColorsFor(style)
+        val bgPaint = Paint().apply { color = colors.background }
+        canvas.drawRect(bounds, bgPaint)
+
+        val pieces = pattern.pieces
+        if (pieces.isEmpty()) return
+
+        val cols = if (pieces.size <= 2) pieces.size else 2
+        val rows = (pieces.size + cols - 1) / cols
+        val cellW = bounds.width() / cols
+        val cellH = bounds.height() / rows
+
+        // Use uniform scale across all pieces so proportions match visually
+        val maxPieceW = pieces.maxOf { it.maxWidthCm }.coerceAtLeast(10.0)
+        val maxPieceH = pieces.maxOf { it.maxHeightCm }.coerceAtLeast(10.0)
+        val marginPx = 64f * textScale
+        val availW = (cellW - 2f * marginPx).coerceAtLeast(40f)
+        val availH = (cellH - 2f * marginPx - 28f * textScale).coerceAtLeast(40f)
+        val uniformPxPerCm = min(availW / maxPieceW.toFloat(), availH / maxPieceH.toFloat())
+
+        pieces.forEachIndexed { index, piece ->
+            val col = index % cols
+            val row = index / cols
+            val cellRect = RectF(
+                bounds.left + col * cellW,
+                bounds.top + row * cellH,
+                bounds.left + (col + 1) * cellW,
+                bounds.top + (row + 1) * cellH,
+            )
+            drawSinglePiece(
+                canvas = canvas,
+                bounds = cellRect,
+                piece = piece,
+                style = style,
+                unitMode = unitMode,
+                showGrid = showGrid,
+                forcedPxPerCm = uniformPxPerCm,
+                drawBackground = false,
+                textScale = textScale,
+            )
+        }
+    }
+
+    fun drawSinglePiece(
+        canvas: Canvas,
+        bounds: RectF,
+        piece: PiecePattern,
+        style: BlueprintStyle,
+        unitMode: DrawingUnitMode,
+        showGrid: Boolean,
+        forcedPxPerCm: Float? = null,
+        drawBackground: Boolean = true,
+        textScale: Float = 1f,
+    ) {
+        val colors = themeColorsFor(style)
+        if (drawBackground) {
+            canvas.drawRect(bounds, Paint().apply { color = colors.background })
+        }
+
+        val padX = 62f * textScale
+        val padTop = 58f * textScale
+        val padBottom = 52f * textScale
+        val availW = (bounds.width() - 2f * padX).coerceAtLeast(40f)
+        val availH = (bounds.height() - padTop - padBottom).coerceAtLeast(40f)
+
+        val pxPerCm = forcedPxPerCm ?: min(
+            availW / piece.maxWidthCm.toFloat().coerceAtLeast(1f),
+            availH / piece.maxHeightCm.toFloat().coerceAtLeast(1f),
+        )
+
+        val drawW = piece.maxWidthCm.toFloat() * pxPerCm
+        val drawH = piece.maxHeightCm.toFloat() * pxPerCm
+        val originX = bounds.left + (bounds.width() - drawW) / 2f
+        val originBottomY = bounds.top + padTop + (availH - drawH) / 2f + drawH
+
+        fun toScreenX(xCm: Double): Float = originX + (xCm.toFloat() * pxPerCm)
+        fun toScreenY(yCm: Double): Float = originBottomY - (yCm.toFloat() * pxPerCm)
+
+        // Optional 5cm / 1cm grid
+        if (showGrid) {
+            val minorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.gridMinor
+                strokeWidth = 1f
+            }
+            val majorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.gridMajor
+                strokeWidth = 1.5f
+            }
+            val stepCm = if (pxPerCm >= 8f) 2 else 5
+            var x = 0
+            while (x <= piece.maxWidthCm.toInt() + stepCm) {
+                val sx = toScreenX(x.toDouble())
+                val p = if (x % 10 == 0) majorPaint else minorPaint
+                canvas.drawLine(sx, originBottomY - drawH - 12f, sx, originBottomY + 12f, p)
+                x += stepCm
+            }
+            var y = 0
+            while (y <= piece.maxHeightCm.toInt() + stepCm) {
+                val sy = toScreenY(y.toDouble())
+                val p = if (y % 10 == 0) majorPaint else minorPaint
+                canvas.drawLine(originX - 12f, sy, originX + drawW + 12f, sy, p)
+                y += stepCm
+            }
+        }
+
+        // Piece title & quick spec
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.titleText
+            textSize = 15f * textScale
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.subtitleText
+            textSize = 11f * textScale
+            textAlign = Paint.Align.CENTER
+        }
+        val qtyStr = if (piece.quantity > 1) " (×${piece.quantity})" else ""
+        canvas.drawText(
+            "${piece.title}$qtyStr",
+            bounds.centerX(),
+            bounds.top + 22f * textScale,
+            titlePaint,
+        )
+        canvas.drawText(
+            "Набор: ${piece.castOnStitches} п. | Всего: ${piece.totalRows} р. | ${piece.castOnNeedles}",
+            bounds.centerX(),
+            bounds.top + 37f * textScale,
+            subtitlePaint,
+        )
+
+        // Contour fill & stroke
+        if (piece.contourPoints.size >= 3) {
+            val path = Path()
+            piece.contourPoints.forEachIndexed { i, pt ->
+                val sx = toScreenX(pt.xCm)
+                val sy = toScreenY(pt.yCm)
+                if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
+            }
+            path.close()
+
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.fill
+                this.style = Paint.Style.FILL
+            }
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.stroke
+                this.style = Paint.Style.STROKE
+                strokeWidth = 2.4f * textScale
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawPath(path, fillPaint)
+            canvas.drawPath(path, strokePaint)
+        }
+
+        // Center symmetry axis
+        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.centerAxis
+            this.style = Paint.Style.STROKE
+            strokeWidth = 1.2f * textScale
+            pathEffect = DashPathEffect(floatArrayOf(8f * textScale, 6f * textScale), 0f)
+        }
+        val centerX = toScreenX(piece.maxWidthCm / 2.0)
+        canvas.drawLine(centerX, originBottomY + 6f, centerX, originBottomY - drawH - 6f, axisPaint)
+
+        // Internal construction guides
+        val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.guide
+            this.style = Paint.Style.STROKE
+            strokeWidth = 1.4f * textScale
+            pathEffect = DashPathEffect(floatArrayOf(5f * textScale, 4f * textScale), 0f)
+        }
+        for ((p1, p2) in piece.internalGuides) {
+            canvas.drawLine(
+                toScreenX(p1.xCm),
+                toScreenY(p1.yCm),
+                toScreenX(p2.xCm),
+                toScreenY(p2.yCm),
+                guidePaint,
+            )
+        }
+
+        // Dimension annotations
+        val dimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.dimensionLine
+            strokeWidth = 1.4f * textScale
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.labelText
+            textSize = 10.5f * textScale
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.labelBg
+            this.style = Paint.Style.FILL
+        }
+
+        for (ann in piece.annotations) {
+            val label = formatAnnotationLabel(ann, unitMode)
+            val x1 = toScreenX(ann.start.xCm)
+            val y1 = toScreenY(ann.start.yCm)
+            val x2 = toScreenX(ann.end.xCm)
+            val y2 = toScreenY(ann.end.yCm)
+            val off = ann.offsetMm * textScale
+
+            when (ann.orientation) {
+                AnnotationOrientation.HORIZONTAL_BOTTOM -> {
+                    val ly = max(y1, y2) + off
+                    canvas.drawLine(x1, y1, x1, ly + 4f, dimLinePaint)
+                    canvas.drawLine(x2, y2, x2, ly + 4f, dimLinePaint)
+                    canvas.drawLine(x1, ly, x2, ly, dimLinePaint)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, labelPaint, labelBgPaint, dimLinePaint)
+                }
+                AnnotationOrientation.HORIZONTAL_TOP -> {
+                    val ly = min(y1, y2) - off
+                    canvas.drawLine(x1, y1, x1, ly - 4f, dimLinePaint)
+                    canvas.drawLine(x2, y2, x2, ly - 4f, dimLinePaint)
+                    canvas.drawLine(x1, ly, x2, ly, dimLinePaint)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, labelPaint, labelBgPaint, dimLinePaint)
+                }
+                AnnotationOrientation.VERTICAL_LEFT -> {
+                    val lx = min(x1, x2) - off
+                    canvas.drawLine(x1, y1, lx - 4f, y1, dimLinePaint)
+                    canvas.drawLine(x2, y2, lx - 4f, y2, dimLinePaint)
+                    canvas.drawLine(lx, y1, lx, y2, dimLinePaint)
+                    canvas.save()
+                    canvas.rotate(-90f, lx, (y1 + y2) / 2f)
+                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, labelPaint, labelBgPaint, dimLinePaint)
+                    canvas.restore()
+                }
+                AnnotationOrientation.VERTICAL_RIGHT -> {
+                    val lx = max(x1, x2) + off
+                    canvas.drawLine(x1, y1, lx + 4f, y1, dimLinePaint)
+                    canvas.drawLine(x2, y2, lx + 4f, y2, dimLinePaint)
+                    canvas.drawLine(lx, y1, lx, y2, dimLinePaint)
+                    canvas.save()
+                    canvas.rotate(-90f, lx, (y1 + y2) / 2f)
+                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, labelPaint, labelBgPaint, dimLinePaint)
+                    canvas.restore()
+                }
+            }
+        }
+    }
+
+    private fun formatAnnotationLabel(ann: DimensionAnnotation, mode: DrawingUnitMode): String {
+        return when (mode) {
+            DrawingUnitMode.CM -> ann.labelCm
+            DrawingUnitMode.STITCHES_ROWS -> ann.labelStitchesOrRows
+            DrawingUnitMode.BOTH -> "${ann.labelCm} | ${ann.labelStitchesOrRows}"
+            DrawingUnitMode.MACHINE_NEEDLES -> ann.labelNeedles ?: ann.labelStitchesOrRows
+        }
+    }
+
+    private fun drawDimensionPill(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        text: String,
+        textPaint: Paint,
+        bgPaint: Paint,
+        borderPaint: Paint,
+    ) {
+        val textW = textPaint.measureText(text)
+        val fm = textPaint.fontMetrics
+        val textH = fm.descent - fm.ascent
+        val padH = 6f
+        val padV = 3f
+        val rect = RectF(
+            cx - textW / 2f - padH,
+            cy - textH / 2f - padV,
+            cx + textW / 2f + padH,
+            cy + textH / 2f + padV,
+        )
+        canvas.drawRoundRect(rect, 5f, 5f, bgPaint)
+        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        canvas.drawRoundRect(rect, 5f, 5f, strokeOnly)
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(text, cx, baseline, textPaint)
+    }
+}

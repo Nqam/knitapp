@@ -1,0 +1,319 @@
+package com.nqam.knitapp.ui.viewmodel
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.nqam.knitapp.data.AppSettings
+import com.nqam.knitapp.data.GitHubUpdateManager
+import com.nqam.knitapp.data.ProjectRepository
+import com.nqam.knitapp.data.ReleaseInfo
+import com.nqam.knitapp.data.SettingsRepository
+import com.nqam.knitapp.data.UpdateCheckResult
+import com.nqam.knitapp.domain.engine.PatternCalculator
+import com.nqam.knitapp.domain.engine.SizePresets
+import com.nqam.knitapp.domain.model.BodyMeasurements
+import com.nqam.knitapp.domain.model.CalculatedPattern
+import com.nqam.knitapp.domain.model.ConstructionType
+import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.Gauge
+import com.nqam.knitapp.domain.model.KnittingMode
+import com.nqam.knitapp.domain.model.NecklineType
+import com.nqam.knitapp.domain.model.SizePreset
+import com.nqam.knitapp.domain.model.SweaterProject
+import com.nqam.knitapp.pdf.PatternPdfGenerator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val version: String) : UpdateUiState
+    data class UpdateAvailable(val release: ReleaseInfo) : UpdateUiState
+    data class Downloading(val release: ReleaseInfo, val progress: Float, val bytesRead: Long, val totalBytes: Long) : UpdateUiState
+    data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
+}
+
+sealed interface PdfUiState {
+    data object Idle : PdfUiState
+    data object Generating : PdfUiState
+    data class Ready(val file: File, val uri: Uri) : PdfUiState
+    data class Error(val message: String) : PdfUiState
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val settingsRepo = SettingsRepository(application)
+    private val projectRepo = ProjectRepository(application)
+
+    val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val projects: StateFlow<List<SweaterProject>> = projectRepo.projects
+
+    private val _activeProject = MutableStateFlow(
+        SweaterProject(
+            id = "loading",
+            name = "Классический свитер M",
+            measurements = SizePresets.measurementsFor(SizePreset.M),
+        )
+    )
+    val activeProject: StateFlow<SweaterProject> = _activeProject.asStateFlow()
+
+    val calculatedPattern: StateFlow<CalculatedPattern> = _activeProject
+        .map { PatternCalculator.calculate(it) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            PatternCalculator.calculate(_activeProject.value),
+        )
+
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    private val _showStartupUpdateDialog = MutableStateFlow(false)
+    val showStartupUpdateDialog: StateFlow<Boolean> = _showStartupUpdateDialog.asStateFlow()
+
+    private val _pdfState = MutableStateFlow<PdfUiState>(PdfUiState.Idle)
+    val pdfState: StateFlow<PdfUiState> = _pdfState.asStateFlow()
+
+    private val _selectedDrawingUnit = MutableStateFlow(DrawingUnitMode.BOTH)
+    val selectedDrawingUnit: StateFlow<DrawingUnitMode> = _selectedDrawingUnit.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val loaded = projectRepo.load()
+            if (loaded.isNotEmpty()) {
+                _activeProject.value = loaded.first()
+            }
+            val currentSettings = settingsRepo.settingsFlow.first()
+            _selectedDrawingUnit.value = currentSettings.defaultDrawingUnit
+            if (currentSettings.autoCheckUpdatesOnStartup) {
+                checkForUpdates(silent = true)
+            }
+        }
+    }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch {
+            settingsRepo.update(transform)
+            val s = settingsRepo.settingsFlow.first()
+            _selectedDrawingUnit.value = s.defaultDrawingUnit
+        }
+    }
+
+    fun setDrawingUnit(mode: DrawingUnitMode) {
+        _selectedDrawingUnit.value = mode
+    }
+
+    fun updateActiveProject(transform: (SweaterProject) -> SweaterProject) {
+        val next = transform(_activeProject.value).copy(updatedAtMillis = System.currentTimeMillis())
+        _activeProject.value = next
+        viewModelScope.launch {
+            projectRepo.saveProject(next)
+        }
+    }
+
+    fun applySizePreset(preset: SizePreset) {
+        if (preset == SizePreset.CUSTOM) {
+            updateActiveProject { it.copy(sizePreset = preset) }
+        } else {
+            val meas = SizePresets.measurementsFor(preset)
+            updateActiveProject { it.copy(sizePreset = preset, measurements = meas) }
+        }
+    }
+
+    fun setConstruction(type: ConstructionType) {
+        updateActiveProject { it.copy(construction = type) }
+    }
+
+    fun setNeckline(type: NecklineType) {
+        updateActiveProject { it.copy(neckline = type) }
+    }
+
+    fun setKnittingMode(mode: KnittingMode) {
+        updateActiveProject { it.copy(knittingMode = mode) }
+    }
+
+    fun updateGauge(gauge: Gauge) {
+        updateActiveProject { it.copy(gauge = gauge) }
+    }
+
+    fun updateMeasurements(measurements: BodyMeasurements) {
+        updateActiveProject { it.copy(sizePreset = SizePreset.CUSTOM, measurements = measurements) }
+    }
+
+    fun updateTrackerRow(pieceId: String, row: Int) {
+        updateActiveProject { proj ->
+            val clamped = row.coerceAtLeast(1)
+            val map = proj.trackerRows.toMutableMap().apply { put(pieceId, clamped) }
+            proj.copy(trackerRows = map)
+        }
+    }
+
+    fun selectProject(project: SweaterProject) {
+        _activeProject.value = project
+    }
+
+    fun createNewProject() {
+        viewModelScope.launch {
+            val created = projectRepo.createNewProject(settings.value.defaultKnittingMode)
+            _activeProject.value = created
+        }
+    }
+
+    fun duplicateProject(project: SweaterProject) {
+        viewModelScope.launch {
+            val dup = projectRepo.duplicateProject(project)
+            _activeProject.value = dup
+        }
+    }
+
+    fun deleteProject(project: SweaterProject) {
+        viewModelScope.launch {
+            projectRepo.deleteProject(project.id)
+            val list = projectRepo.projects.value
+            if (_activeProject.value.id == project.id && list.isNotEmpty()) {
+                _activeProject.value = list.first()
+            }
+        }
+    }
+
+    fun exportPdf(openImmediately: Boolean = true) {
+        viewModelScope.launch {
+            _pdfState.value = PdfUiState.Generating
+            runCatching {
+                val ctx = getApplication<Application>()
+                val pattern = calculatedPattern.value
+                val file = withContext(Dispatchers.IO) {
+                    PatternPdfGenerator.generateToCacheFile(ctx, pattern)
+                }
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                _pdfState.value = PdfUiState.Ready(file, uri)
+                if (openImmediately) {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/pdf")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { ctx.startActivity(viewIntent) }.onFailure {
+                        // Fallback to share chooser if no PDF viewer is installed
+                        sharePdf(uri)
+                    }
+                }
+            }.onFailure { err ->
+                _pdfState.value = PdfUiState.Error(err.localizedMessage ?: "Ошибка создания PDF")
+            }
+        }
+    }
+
+    fun sharePdf(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Поделиться выкройкой (PDF)")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(chooser)
+    }
+
+    fun savePdfToUserUri(destUri: Uri) {
+        viewModelScope.launch {
+            _pdfState.value = PdfUiState.Generating
+            runCatching {
+                val ctx = getApplication<Application>()
+                val pattern = calculatedPattern.value
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(destUri)?.use { out ->
+                        PatternPdfGenerator.generateToStream(pattern, out)
+                    } ?: error("Не удалось открыть файл для записи")
+                }
+                _pdfState.value = PdfUiState.Idle
+            }.onFailure { err ->
+                _pdfState.value = PdfUiState.Error(err.localizedMessage ?: "Ошибка сохранения PDF")
+            }
+        }
+    }
+
+    fun clearPdfState() {
+        _pdfState.value = PdfUiState.Idle
+    }
+
+    fun dismissStartupUpdateDialog() {
+        _showStartupUpdateDialog.value = false
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Checking
+            val result = GitHubUpdateManager.checkForUpdate()
+            settingsRepo.update { it.copy(lastUpdateCheckMillis = System.currentTimeMillis()) }
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateState.value = UpdateUiState.UpdateAvailable(result.release)
+                    if (silent) {
+                        _showStartupUpdateDialog.value = true
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.value = if (silent) UpdateUiState.Idle else UpdateUiState.UpToDate(result.currentVersion)
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateState.value = if (silent) UpdateUiState.Idle else UpdateUiState.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: ReleaseInfo) {
+        val url = release.apkDownloadUrl
+        if (url.isNullOrBlank()) {
+            _updateState.value = UpdateUiState.Error("В релизе ${release.tagName} не найден APK-файл.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                val ctx = getApplication<Application>()
+                GitHubUpdateManager.downloadApk(ctx, url, release.tagName).collect { progress ->
+                    val file = progress.file
+                    if (file == null) {
+                        _updateState.value = UpdateUiState.Downloading(
+                            release = release,
+                            progress = progress.fraction,
+                            bytesRead = progress.bytesRead,
+                            totalBytes = progress.totalBytes,
+                        )
+                    } else {
+                        _updateState.value = UpdateUiState.ReadyToInstall(release, file)
+                        installDownloadedApk(file)
+                    }
+                }
+            }.onFailure { err ->
+                _updateState.value = UpdateUiState.Error(err.localizedMessage ?: "Ошибка загрузки обновления")
+            }
+        }
+    }
+
+    fun installDownloadedApk(file: File) {
+        val ctx = getApplication<Application>()
+        if (!GitHubUpdateManager.canInstallPackages(ctx)) {
+            GitHubUpdateManager.openInstallPermissionSettings(ctx)
+        } else {
+            GitHubUpdateManager.launchApkInstaller(ctx, file)
+        }
+    }
+}

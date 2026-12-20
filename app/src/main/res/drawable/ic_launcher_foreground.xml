@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized sweater blueprint icon -->
+    <path
+        android:fillColor="#FFF8F3"
+        android:pathData="M34,28 L44,28 C46,35 62,35 64,28 L74,28 L86,44 L78,52 L72,46 L72,78 L36,78 L36,46 L30,52 L22,44 Z" />
+    <!-- Knitting stitch V-lines inside sweater -->
+    <path
+        android:strokeColor="#9B4D3A"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M46,48 L54,56 L62,48 M46,58 L54,66 L62,58" />
+</vector>

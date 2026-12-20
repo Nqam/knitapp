@@ -1,0 +1,498 @@
+package com.nqam.knitapp.pdf
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import com.nqam.knitapp.domain.model.CalculatedPattern
+import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.KnittingMode
+import com.nqam.knitapp.domain.model.PiecePattern
+import com.nqam.knitapp.drawing.BlueprintStyle
+import com.nqam.knitapp.drawing.PatternDrawingRenderer
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object PatternPdfGenerator {
+
+    private const val PAGE_W = 595 // A4 width in pt (72 dpi)
+    private const val PAGE_H = 842 // A4 height in pt
+    private const val MARGIN = 36f
+
+    private fun f1(v: Double): String = String.format(Locale.US, "%.1f", v)
+    private fun f2(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    fun generateToCacheFile(context: Context, pattern: CalculatedPattern): File {
+        val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeName = pattern.project.name
+            .replace(Regex("[^a-zA-Z0-9а-яА-Я_-]+"), "_")
+            .trim('_')
+            .ifEmpty { "sweater_pattern" }
+        val file = File(dir, "${safeName}.pdf")
+        FileOutputStream(file).use { out ->
+            generateToStream(pattern, out)
+        }
+        return file
+    }
+
+    fun generateToStream(pattern: CalculatedPattern, outputStream: OutputStream) {
+        val doc = PdfDocument()
+        var pageNum = 1
+
+        // 1. Passport & Input Measurements Page
+        run {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            drawPassportPage(page.canvas, pattern, pageNum)
+            doc.finishPage(page)
+            pageNum++
+        }
+
+        // 2. Technical Schematics: Back & Front
+        val bodyPieces = pattern.pieces.filter { it.id == "back" || it.id == "front" }
+        if (bodyPieces.isNotEmpty()) {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            drawSchematicsPage(
+                canvas = page.canvas,
+                title = "Технический чертеж: Спинка и Перед",
+                pieces = bodyPieces,
+                pattern = pattern,
+                pageNum = pageNum,
+            )
+            doc.finishPage(page)
+            pageNum++
+        }
+
+        // 3. Technical Schematics: Sleeve & Collar
+        val otherPieces = pattern.pieces.filter { it.id != "back" && it.id != "front" }
+        if (otherPieces.isNotEmpty()) {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            drawSchematicsPage(
+                canvas = page.canvas,
+                title = "Технический чертеж: Рукав и Воротник",
+                pieces = otherPieces,
+                pattern = pattern,
+                pageNum = pageNum,
+            )
+            doc.finishPage(page)
+            pageNum++
+        }
+
+        // 4. Formulas Page(s)
+        pageNum = drawFormulasPages(doc, pattern, pageNum)
+
+        // 5. Piece-by-piece Instructions & Control Tables
+        for (piece in pattern.pieces) {
+            pageNum = drawPieceInstructionPages(doc, pattern, piece, pageNum)
+        }
+
+        doc.writeTo(outputStream)
+        doc.close()
+    }
+
+    private fun drawHeader(canvas: Canvas, title: String, subtitle: String) {
+        val accentPaint = Paint().apply { color = Color.parseColor("#9B4D3A") }
+        canvas.drawRect(MARGIN, MARGIN, PAGE_W - MARGIN, MARGIN + 4f, accentPaint)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 15f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6B625A")
+            textSize = 9.5f
+        }
+        canvas.drawText(title, MARGIN, MARGIN + 20f, titlePaint)
+        canvas.drawText(subtitle, MARGIN, MARGIN + 33f, subPaint)
+    }
+
+    private fun drawFooter(canvas: Canvas, projectName: String, pageNum: Int) {
+        val linePaint = Paint().apply { color = Color.parseColor("#DDD6C8"); strokeWidth = 0.8f }
+        canvas.drawLine(MARGIN, PAGE_H - 28f, PAGE_W - MARGIN, PAGE_H - 28f, linePaint)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6B625A")
+            textSize = 8.5f
+        }
+        canvas.drawText("KnitPattern Studio • $projectName", MARGIN, PAGE_H - 16f, p)
+        p.textAlign = Paint.Align.RIGHT
+        canvas.drawText("Стр. $pageNum", PAGE_W - MARGIN, PAGE_H - 16f, p)
+    }
+
+    private fun drawPassportPage(canvas: Canvas, pattern: CalculatedPattern, pageNum: Int) {
+        val proj = pattern.project
+        val m = proj.measurements
+        val dateStr = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
+
+        drawHeader(
+            canvas,
+            "Выкройка свитера: ${proj.name}",
+            "Дата: $dateStr  |  ${proj.construction.titleRu}  |  ${proj.neckline.titleRu}  |  ${proj.knittingMode.titleRu}",
+        )
+
+        var y = MARGIN + 54f
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#9B4D3A")
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 9.5f
+        }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1F2A38")
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val boxBg = Paint().apply { color = Color.parseColor("#F7F3EC") }
+
+        // Gauge Box
+        canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 44f), 6f, 6f, boxBg)
+        canvas.drawText("Плотность вязания (образец)", MARGIN + 10f, y + 16f, sectionPaint)
+        canvas.drawText(
+            "Горизонтальная (Пп): ${f2(proj.gauge.stitchesPerCm)} п./см (${f1(proj.gauge.stitchesPerCm * 10)} п. в 10 см)   |   " +
+                "Вертикальная (Пр): ${f2(proj.gauge.rowsPerCm)} р./см (${f1(proj.gauge.rowsPerCm * 10)} р. в 10 см)",
+            MARGIN + 10f,
+            y + 33f,
+            labelPaint,
+        )
+        y += 58f
+
+        // Input Measurements 2-column table
+        canvas.drawText("Исходные мерки (см)", MARGIN, y, sectionPaint)
+        y += 12f
+        val measRows = listOf(
+            "Обхват груди (Ог)" to "${f1(m.chestCircumferenceCm)} см",
+            "Свобода облегания" to "${f1(m.easeCm)} см",
+            "Обхват низа" to "${f1(m.hemCircumferenceCm)} см",
+            "Общая длина изделия" to "${f1(m.totalLengthCm)} см",
+            "Высота резинки низа" to "${f1(m.hemRibHeightCm)} см",
+            "Глубина проймы" to "${f1(m.armholeDepthCm)} см",
+            "Ширина плеча / скос" to "${f1(m.shoulderWidthCm)} / ${f1(m.shoulderSlopeCm)} см",
+            "Ширина горловины" to "${f1(m.neckWidthCm)} см",
+            "Глубина горловины (перед / спинка)" to "${f1(m.frontNeckDepthCm)} / ${f1(m.backNeckDepthCm)} см",
+            "Длина рукава (с манжетой)" to "${f1(m.sleeveLengthCm)} (${f1(m.cuffRibHeightCm)}) см",
+            "Запястье / Верх рукава" to "${f1(m.wristCircumferenceCm)} / ${f1(m.upperArmCircumferenceCm)} см",
+            "Высота оката рукава" to "${f1(m.sleeveCapHeightCm)} см",
+        )
+
+        val colW = (PAGE_W - 2 * MARGIN - 12f) / 2f
+        for (i in measRows.indices step 2) {
+            val rowBg = if ((i / 2) % 2 == 0) Color.parseColor("#FAF8F4") else Color.WHITE
+            canvas.drawRect(MARGIN, y, PAGE_W - MARGIN, y + 17f, Paint().apply { color = rowBg })
+            val (l1, v1) = measRows[i]
+            canvas.drawText(l1, MARGIN + 6f, y + 12f, labelPaint)
+            canvas.drawText(v1, MARGIN + colW - 6f, y + 12f, valuePaint.apply { textAlign = Paint.Align.RIGHT })
+            valuePaint.textAlign = Paint.Align.LEFT
+
+            if (i + 1 < measRows.size) {
+                val (l2, v2) = measRows[i + 1]
+                val x2 = MARGIN + colW + 12f
+                canvas.drawText(l2, x2 + 6f, y + 12f, labelPaint)
+                canvas.drawText(v2, PAGE_W - MARGIN - 6f, y + 12f, valuePaint.apply { textAlign = Paint.Align.RIGHT })
+                valuePaint.textAlign = Paint.Align.LEFT
+            }
+            y += 17f
+        }
+
+        y += 22f
+        canvas.drawText("Сводная таблица деталей", MARGIN, y, sectionPaint)
+        y += 12f
+
+        val headers = listOf("Деталь", "Кол-во", "Набор", "Макс. п.", "Ряды", "Иглы (Л—П)", "Размер (см)")
+        val colWidths = floatArrayOf(100f, 45f, 52f, 52f, 50f, 118f, 106f)
+        drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
+        y += 20f
+
+        for (piece in pattern.pieces) {
+            val row = listOf(
+                piece.title,
+                "${piece.quantity}",
+                "${piece.castOnStitches} п.",
+                "${piece.maxStitches} п.",
+                "${piece.totalRows} р.",
+                piece.castOnNeedles,
+                "${f1(piece.maxWidthCm)} × ${f1(piece.maxHeightCm)}",
+            )
+            drawTableRow(canvas, MARGIN, y, colWidths, row, isHeader = false)
+            y += 18f
+        }
+
+        // Fit summary & warnings
+        y += 18f
+        if (pattern.armholePerimeterCm != null && pattern.sleeveCapPerimeterCm != null) {
+            val ease = pattern.sleeveCapPerimeterCm - pattern.armholePerimeterCm
+            canvas.drawText(
+                "Контроль втачивания рукава: длина проймы ${f1(pattern.armholePerimeterCm)} см, " +
+                    "длина оката ${f1(pattern.sleeveCapPerimeterCm)} см (посадка ${if (ease >= 0) "+" else ""}${f1(ease)} см).",
+                MARGIN,
+                y,
+                valuePaint,
+            )
+            y += 18f
+        }
+
+        if (proj.notes.isNotBlank()) {
+            canvas.drawText("Заметки автора:", MARGIN, y, sectionPaint)
+            y += 14f
+            drawWrappedText(canvas, proj.notes, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 13f)
+        }
+
+        drawFooter(canvas, proj.name, pageNum)
+    }
+
+    private fun drawSchematicsPage(
+        canvas: Canvas,
+        title: String,
+        pieces: List<PiecePattern>,
+        pattern: CalculatedPattern,
+        pageNum: Int,
+    ) {
+        drawHeader(canvas, title, "Масштаб пропорционален физическим размерам (см) | ${pattern.project.name}")
+        val areaTop = MARGIN + 48f
+        val areaBottom = PAGE_H - 40f
+        val singleH = (areaBottom - areaTop) / pieces.size.coerceAtLeast(1)
+
+        pieces.forEachIndexed { idx, piece ->
+            val rect = RectF(
+                MARGIN,
+                areaTop + idx * singleH + 4f,
+                PAGE_W - MARGIN,
+                areaTop + (idx + 1) * singleH - 4f,
+            )
+            PatternDrawingRenderer.drawSinglePiece(
+                canvas = canvas,
+                bounds = rect,
+                piece = piece,
+                style = BlueprintStyle.PAPER,
+                unitMode = DrawingUnitMode.BOTH,
+                showGrid = true,
+                drawBackground = true,
+                textScale = 0.88f,
+            )
+        }
+        drawFooter(canvas, pattern.project.name, pageNum)
+    }
+
+    private fun drawFormulasPages(doc: PdfDocument, pattern: CalculatedPattern, startPage: Int): Int {
+        var pageNum = startPage
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+        var canvas = page.canvas
+        drawHeader(canvas, "Методика и формулы расчета", "Для самостоятельной проверки и корректировки | ${pattern.project.name}")
+
+        var y = MARGIN + 52f
+        val catPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#9B4D3A")
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 9f
+        }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1F2A38")
+            textSize = 9f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        var lastCat = ""
+        for (f in pattern.formulas) {
+            if (y > PAGE_H - 90f) {
+                drawFooter(canvas, pattern.project.name, pageNum)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+                canvas = page.canvas
+                drawHeader(canvas, "Методика и формулы расчета (продолжение)", pattern.project.name)
+                y = MARGIN + 52f
+            }
+            if (f.category != lastCat) {
+                y += 6f
+                canvas.drawText(f.category, MARGIN, y, catPaint)
+                y += 14f
+                lastCat = f.category
+            }
+            canvas.drawRect(MARGIN, y - 9f, PAGE_W - MARGIN, y + 32f, Paint().apply { color = Color.parseColor("#FAF8F4") })
+            canvas.drawText(f.title, MARGIN + 6f, y + 2f, boldPaint)
+            canvas.drawText("Формула: ${f.symbolicFormula}", MARGIN + 6f, y + 14f, textPaint)
+            canvas.drawText("Расчет: ${f.substitutedFormula}  =  ${f.resultText}", MARGIN + 6f, y + 26f, boldPaint)
+            y += 42f
+        }
+
+        drawFooter(canvas, pattern.project.name, pageNum)
+        doc.finishPage(page)
+        return pageNum + 1
+    }
+
+    private fun drawPieceInstructionPages(
+        doc: PdfDocument,
+        pattern: CalculatedPattern,
+        piece: PiecePattern,
+        startPage: Int,
+    ): Int {
+        var pageNum = startPage
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+        var canvas = page.canvas
+        val mode = pattern.project.knittingMode
+
+        drawHeader(
+            canvas,
+            "Руководство по вязанию: ${piece.title}" + if (piece.quantity > 1) " (×${piece.quantity})" else "",
+            "Набор: ${piece.castOnStitches} п. (${piece.castOnNeedles})  |  Всего: ${piece.totalRows} р.",
+        )
+
+        var y = MARGIN + 50f
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#9B4D3A")
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 9f
+        }
+
+        canvas.drawText("Ключевые этапы и убавки / прибавки:", MARGIN, y, sectionPaint)
+        y += 14f
+
+        for (step in piece.shapingSteps) {
+            val text = when (mode) {
+                KnittingMode.HAND -> "• ${step.handText}"
+                KnittingMode.MACHINE -> "• ${step.machineText}"
+                KnittingMode.BOTH -> "• Спицы: ${step.handText}\n  Машина: ${step.machineText}"
+            }
+            val linesUsed = drawWrappedText(canvas, text, MARGIN + 4f, y, PAGE_W - 2 * MARGIN - 8f, bodyPaint, 11.5f)
+            y += linesUsed * 11.5f + 4f
+            if (y > PAGE_H - 120f) {
+                drawFooter(canvas, pattern.project.name, pageNum)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+                canvas = page.canvas
+                drawHeader(canvas, "${piece.title} — продолжение", pattern.project.name)
+                y = MARGIN + 50f
+            }
+        }
+
+        y += 10f
+        canvas.drawText("Контрольная таблица по рядам:", MARGIN, y, sectionPaint)
+        y += 12f
+
+        val colWidths = floatArrayOf(24f, 40f, 48f, 48f, 88f, 275f)
+        val headers = listOf("✓", "Ряд", "Выс. см", "Петли", "Иглы (Л—П)", "Действие / контроль")
+        drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
+        y += 20f
+
+        for (row in piece.rowTable) {
+            if (y > PAGE_H - 48f) {
+                drawFooter(canvas, pattern.project.name, pageNum)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+                canvas = page.canvas
+                drawHeader(canvas, "${piece.title} — таблица рядов (продолжение)", pattern.project.name)
+                y = MARGIN + 50f
+                drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
+                y += 20f
+            }
+            val action = when (mode) {
+                KnittingMode.HAND -> row.handAction
+                KnittingMode.MACHINE -> row.machineAction
+                KnittingMode.BOTH -> row.handAction
+            }
+            val rowCells = listOf(
+                "[ ]",
+                "${row.rowNumber}",
+                f1(row.heightCm),
+                "${row.totalStitches}",
+                row.needleRange,
+                action.take(56),
+            )
+            drawTableRow(canvas, MARGIN, y, colWidths, rowCells, isHeader = false, highlight = row.isMilestone)
+            y += 17f
+        }
+
+        drawFooter(canvas, pattern.project.name, pageNum)
+        doc.finishPage(page)
+        return pageNum + 1
+    }
+
+    private fun drawTableRow(
+        canvas: Canvas,
+        startX: Float,
+        y: Float,
+        colWidths: FloatArray,
+        cells: List<String>,
+        isHeader: Boolean,
+        highlight: Boolean = false,
+    ) {
+        val totalW = colWidths.sum()
+        val h = if (isHeader) 20f else 17f
+        val bg = when {
+            isHeader -> Color.parseColor("#2B211E")
+            highlight -> Color.parseColor("#F7EDE8")
+            else -> Color.WHITE
+        }
+        canvas.drawRect(startX, y, startX + totalW, y + h, Paint().apply { color = bg })
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#DDD6C8")
+            style = Paint.Style.STROKE
+            strokeWidth = 0.6f
+        }
+        canvas.drawRect(startX, y, startX + totalW, y + h, borderPaint)
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isHeader) Color.WHITE else Color.parseColor("#2B211E")
+            textSize = if (isHeader) 8.5f else 8f
+            typeface = if (isHeader || highlight) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
+        }
+        var x = startX
+        cells.forEachIndexed { idx, txt ->
+            val w = colWidths.getOrElse(idx) { 50f }
+            canvas.drawText(txt, x + 4f, y + h - 5f, textPaint)
+            x += w
+        }
+    }
+
+    private fun drawWrappedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        startY: Float,
+        maxWidth: Float,
+        paint: Paint,
+        lineHeight: Float,
+    ): Int {
+        var totalLines = 0
+        var y = startY
+        for (paragraph in text.split('\n')) {
+            val words = paragraph.split(' ')
+            var currentLine = StringBuilder()
+            for (word in words) {
+                val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    currentLine = StringBuilder(candidate)
+                } else {
+                    canvas.drawText(currentLine.toString(), x, y, paint)
+                    y += lineHeight
+                    totalLines++
+                    currentLine = StringBuilder(word)
+                }
+            }
+            if (currentLine.isNotEmpty()) {
+                canvas.drawText(currentLine.toString(), x, y, paint)
+                y += lineHeight
+                totalLines++
+            }
+        }
+        return totalLines.coerceAtLeast(1)
+    }
+}

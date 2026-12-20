@@ -1,0 +1,21 @@
+# Gradle & build artifacts
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+output/
+dist/
+
+# Local & signing configs (NEVER commit)
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
