@@ -1,12 +1,14 @@
 package com.nqam.knitapp.domain.engine
 
 import com.nqam.knitapp.domain.model.ConstructionType
+import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.Gauge
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
 import com.nqam.knitapp.domain.model.SweaterProject
+import com.nqam.knitapp.domain.model.WarningSeverity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -258,5 +260,70 @@ class PatternCalculatorTest {
             )
         )
         assertTrue(dropRes.warnings.any { MeasurementField.UPPER_ARM_WIDTH in it.affectedFields && MeasurementField.ARMHOLE_DEPTH in it.affectedFields })
+    }
+
+    @Test
+    fun `all sizes including 58 and 60 across male and female calculate cleanly with distinct proportions`() {
+        val standardSizes = SizePreset.entries.filter { it != SizePreset.CUSTOM }
+        assertTrue(standardSizes.any { it == SizePreset.XXXL && it.euSize == "58" })
+        assertTrue(standardSizes.any { it == SizePreset.XXXXL && it.euSize == "60" })
+
+        for (size in standardSizes) {
+            for (gender in GarmentGender.entries) {
+                val meas = SizePresets.measurementsFor(size, gender)
+                val res = PatternCalculator.calculate(
+                    SweaterProject(
+                        id = "${gender.name}-${size.name}",
+                        name = "${gender.titleRu} ${size.euSize}",
+                        gender = gender,
+                        sizePreset = size,
+                        construction = ConstructionType.SET_IN,
+                        neckline = NecklineType.ROUND,
+                        measurements = meas,
+                    )
+                )
+                assertTrue(
+                    "Unexpected severe warning for ${gender.name} ${size.euSize}: ${res.warnings.map { it.title }}",
+                    res.warnings.none { it.severity != WarningSeverity.INFO },
+                )
+                assertEquals(3, res.pieces.size)
+                assertTrue(res.pieces.all { it.castOnStitches > 0 && it.totalRows > 0 })
+            }
+        }
+
+        val female58 = SizePresets.measurementsFor(SizePreset.XXXL, GarmentGender.FEMALE)
+        val male58 = SizePresets.measurementsFor(SizePreset.XXXL, GarmentGender.MALE)
+        assertTrue(male58.totalLengthCm > female58.totalLengthCm)
+        assertTrue(male58.sleeveLengthCm > female58.sleeveLengthCm)
+        assertTrue(male58.shoulderWidthCm > female58.shoulderWidthCm)
+
+        val female60 = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.FEMALE)
+        val male60 = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.MALE)
+        assertTrue(male60.totalLengthCm > female60.totalLengthCm)
+        assertTrue(male60.sleeveLengthCm > female60.sleeveLengthCm)
+        assertTrue(male60.shoulderWidthCm > female60.shoulderWidthCm)
+    }
+
+    @Test
+    fun `triggered warnings populate non-empty consequences`() {
+        val badMeas = SizePresets.measurementsFor(SizePreset.M, GarmentGender.MALE).copy(
+            neckWidthCm = 11.0,
+            shoulderWidthCm = 22.0,
+            backNeckDepthCm = 10.0,
+            frontNeckDepthCm = 5.0,
+            wristCircumferenceCm = 35.0,
+            sleeveCapHeightCm = 7.0,
+        )
+        val res = PatternCalculator.calculate(
+            SweaterProject(
+                id = "cons-warn",
+                name = "Warnings With Consequences",
+                gender = GarmentGender.MALE,
+                measurements = badMeas,
+            )
+        )
+        assertTrue(res.warnings.isNotEmpty())
+        assertTrue(res.warnings.all { it.consequences.isNotBlank() })
+        assertTrue(res.warnings.all { it.recommendation.isNotBlank() })
     }
 }

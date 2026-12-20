@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -61,6 +63,7 @@ import com.nqam.knitapp.data.AppSettings
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.ConstructionType
 import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
@@ -345,6 +348,22 @@ private fun DesignerInputPanel(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            SectionTitle("Типаж свитера")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                GarmentGender.entries.forEachIndexed { index, gender ->
+                    SegmentedButton(
+                        selected = proj.gender == gender,
+                        onClick = { viewModel.setGender(gender) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = GarmentGender.entries.size,
+                        ),
+                    ) {
+                        Text(gender.titleRu)
+                    }
+                }
+            }
 
             SectionTitle("Типовой размер")
             Row(
@@ -637,6 +656,7 @@ private fun DesignerPreviewPane(
     isCollapsed: Boolean = false,
 ) {
     var warningsExpanded by rememberSaveable { mutableStateOf(false) }
+    var warningsHidden by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -672,7 +692,14 @@ private fun DesignerPreviewPane(
             }
         }
 
-        if (pattern.warnings.isNotEmpty()) {
+        if (pattern.warnings.isNotEmpty() && warningsHidden) {
+            Spacer(Modifier.height(6.dp))
+            AssistChip(
+                onClick = { warningsHidden = false },
+                leadingIcon = { Icon(Icons.Default.Visibility, contentDescription = null) },
+                label = { Text("Рекомендации скрыты (${pattern.warnings.size}) — показать") },
+            )
+        } else if (pattern.warnings.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             val hasSevere = pattern.warnings.any { it.severity != WarningSeverity.INFO }
             Card(
@@ -703,15 +730,41 @@ private fun DesignerPreviewPane(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
-                        TextButton(onClick = { warningsExpanded = !warningsExpanded }) {
-                            Text(if (warningsExpanded) "Скрыть" else "Подробнее")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (pattern.warnings.size > 1) {
+                                TextButton(onClick = { warningsExpanded = !warningsExpanded }) {
+                                    Text(if (warningsExpanded) "Свернуть" else "Все (${pattern.warnings.size})")
+                                }
+                            }
+                            TextButton(onClick = { warningsHidden = true }) {
+                                Icon(Icons.Default.VisibilityOff, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Скрыть")
+                            }
                         }
                     }
 
                     val shownWarnings = if (warningsExpanded) pattern.warnings else listOf(pattern.warnings.first())
                     shownWarnings.forEachIndexed { idx, w ->
-                        if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        if (idx > 0) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            Text(
+                                text = w.title,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                         Text(w.message, style = MaterialTheme.typography.bodyMedium)
+                        if (w.consequences.isNotBlank()) {
+                            Text(
+                                text = "Последствия: ${w.consequences}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (w.severity == WarningSeverity.INFO) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
                         if (w.recommendation.isNotBlank()) {
                             Text(
                                 text = "Совет: ${w.recommendation}",

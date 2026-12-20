@@ -20,6 +20,7 @@ import com.nqam.knitapp.domain.model.BodyMeasurements
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.ConstructionType
 import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.Gauge
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.NecklineType
@@ -141,8 +142,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (preset == SizePreset.CUSTOM) {
             updateActiveProject { it.copy(sizePreset = preset) }
         } else {
-            val meas = SizePresets.measurementsFor(preset)
+            val meas = SizePresets.measurementsFor(preset, _activeProject.value.gender)
             updateActiveProject { it.copy(sizePreset = preset, measurements = meas) }
+        }
+    }
+
+    fun setGender(gender: GarmentGender) {
+        updateActiveProject { proj ->
+            val updatedMeas = if (proj.sizePreset == SizePreset.CUSTOM) {
+                proj.measurements
+            } else {
+                SizePresets.measurementsFor(proj.sizePreset, gender)
+            }
+            proj.copy(gender = gender, measurements = updatedMeas)
         }
     }
 

@@ -135,7 +135,7 @@ fun ProjectsScreen(
                             }
                         }
                         Text(
-                            text = "${proj.construction.titleRu} • ${proj.neckline.titleRu}",
+                            text = "${proj.gender.titleRu} • ${proj.construction.titleRu} • ${proj.neckline.titleRu}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(

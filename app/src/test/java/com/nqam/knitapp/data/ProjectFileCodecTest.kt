@@ -2,6 +2,7 @@ package com.nqam.knitapp.data
 
 import com.nqam.knitapp.domain.engine.SizePresets
 import com.nqam.knitapp.domain.model.ConstructionType
+import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.Gauge
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.NecklineType
@@ -54,6 +55,28 @@ class ProjectFileCodecTest {
 
         val decoded = ProjectFileCodec.decodeProject(legacyJson)
         assertEquals("Старый проект", decoded.name)
+        assertEquals(GarmentGender.FEMALE, decoded.gender)
         assertEquals(5.0, decoded.measurements.sleeveEaseCm, 0.001)
+    }
+
+    @Test
+    fun `encode includes gender, size 60 and warnings section`() {
+        val project = SweaterProject(
+            id = "male-60",
+            name = "Мужской свитер 60",
+            gender = GarmentGender.MALE,
+            sizePreset = SizePreset.XXXXL,
+            measurements = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.MALE)
+                .copy(neckWidthCm = 11.0),
+        )
+        val encoded = ProjectFileCodec.encodeProject(project)
+        assertTrue(encoded.contains("\"gender\": \"MALE\""))
+        assertTrue(encoded.contains("\"sizePreset\": \"XXXXL\""))
+        assertTrue(encoded.contains("\"warnings\""))
+        assertTrue(encoded.contains("\"consequences\""))
+
+        val decoded = ProjectFileCodec.decodeProject(encoded)
+        assertEquals(GarmentGender.MALE, decoded.gender)
+        assertEquals(SizePreset.XXXXL, decoded.sizePreset)
     }
 }

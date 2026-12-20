@@ -92,6 +92,7 @@ data class FitValidationWarning(
     val severity: WarningSeverity,
     val title: String,
     val message: String,
+    val consequences: String = "",
     val recommendation: String = "",
     val affectedFields: List<MeasurementField> = emptyList(),
 )

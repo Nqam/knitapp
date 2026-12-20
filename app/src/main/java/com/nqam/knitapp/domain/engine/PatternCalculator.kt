@@ -14,6 +14,7 @@ import com.nqam.knitapp.domain.model.ControlCheckpoint
 import com.nqam.knitapp.domain.model.DimensionAnnotation
 import com.nqam.knitapp.domain.model.FitValidationWarning
 import com.nqam.knitapp.domain.model.FormulaEntry
+import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.HighlightOverlay
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
@@ -44,7 +45,7 @@ object PatternCalculator {
         val construction = project.construction
         val neckline = project.neckline
 
-        val warnings = validateInputs(m, pp, pr, construction, neckline).toMutableList()
+        val warnings = validateInputs(m, pp, pr, construction, neckline, project.gender).toMutableList()
         val formulas = mutableListOf<FormulaEntry>()
 
         // 1. Base body dimensions
@@ -307,6 +308,7 @@ object PatternCalculator {
                         severity = WarningSeverity.WARNING,
                         title = "Малая посадка оката рукава",
                         message = "Длина оката (${f1(capPerimCm)} см) почти равна или меньше длины проймы (${f1(armholePerimCm)} см): посадка ${f1(easeDiff)} см при норме +1.5..+4.5 см.",
+                        consequences = "При втачивании рукава может не хватить длины оката: пройма будет тянуть, образуются заломы в подмышке и на плече.",
                         recommendation = "Увеличьте обхват бицепса или свободу рукава на 2–3 см, либо высоту оката на 1–2 см.",
                         affectedFields = listOf(
                             MeasurementField.UPPER_ARM_WIDTH,
@@ -321,6 +323,7 @@ object PatternCalculator {
                         severity = WarningSeverity.WARNING,
                         title = "Избыточная посадка оката",
                         message = "Окат длиннее проймы на ${f1(easeDiff)} см (норма +1.5..+4.5 см) — возможны складки при втачивании.",
+                        consequences = "Излишек полотна по окату не удастся равномерно припосадить: на головке рукава появятся грубые складки или «фонарик».",
                         recommendation = "Уменьшите свободу рукава или высоту оката на 1.5–3 см, либо увеличьте глубину проймы на 1–2 см.",
                         affectedFields = listOf(
                             MeasurementField.UPPER_ARM_WIDTH,
@@ -339,6 +342,7 @@ object PatternCalculator {
                         severity = WarningSeverity.WARNING,
                         title = "Несовпадение ширины рукава и проймы",
                         message = "Ширина верха рукава (${f1(sleevePiece.maxWidthCm)} см) отличается от двойной глубины проймы (${f1(armholeSpanCm)} см) на ${f1(kotlin.math.abs(diff))} см.",
+                        consequences = "При вшивании прямого рукава в открытую пройму детали не сойдутся по длине шва — край придется стягивать или оставлять лишний напуск.",
                         recommendation = "Для спущенного плеча рекомендуется глубина проймы ≈ ${f1(sleevePiece.maxWidthCm / 2.0)} см или корректировка свободы рукава.",
                         affectedFields = listOf(MeasurementField.UPPER_ARM_WIDTH, MeasurementField.ARMHOLE_DEPTH),
                     )
@@ -1714,9 +1718,9 @@ object PatternCalculator {
     }
 
     private fun sanitize(m: BodyMeasurements): BodyMeasurements = m.copy(
-        chestCircumferenceCm = m.chestCircumferenceCm.coerceIn(50.0, 180.0),
+        chestCircumferenceCm = m.chestCircumferenceCm.coerceIn(50.0, 190.0),
         easeCm = m.easeCm.coerceIn(-10.0, 50.0),
-        hemCircumferenceCm = m.hemCircumferenceCm.coerceIn(45.0, 190.0),
+        hemCircumferenceCm = m.hemCircumferenceCm.coerceIn(45.0, 200.0),
         totalLengthCm = m.totalLengthCm.coerceIn(30.0, 120.0),
         hemRibHeightCm = m.hemRibHeightCm.coerceIn(1.0, 18.0),
         armholeDepthCm = m.armholeDepthCm.coerceIn(12.0, 38.0),
@@ -1729,7 +1733,7 @@ object PatternCalculator {
         sleeveLengthCm = m.sleeveLengthCm.coerceIn(20.0, 90.0),
         cuffRibHeightCm = m.cuffRibHeightCm.coerceIn(1.0, 18.0),
         wristCircumferenceCm = m.wristCircumferenceCm.coerceIn(10.0, 45.0),
-        upperArmCircumferenceCm = m.upperArmCircumferenceCm.coerceIn(16.0, 65.0),
+        upperArmCircumferenceCm = m.upperArmCircumferenceCm.coerceIn(16.0, 70.0),
         sleeveEaseCm = m.sleeveEaseCm.coerceIn(-6.0, 24.0),
         sleeveCapHeightCm = m.sleeveCapHeightCm.coerceIn(6.0, 26.0),
     )
@@ -1740,6 +1744,7 @@ object PatternCalculator {
         pr: Double,
         construction: ConstructionType,
         neckline: NecklineType,
+        gender: GarmentGender = GarmentGender.FEMALE,
     ): List<FitValidationWarning> {
         val list = mutableListOf<FitValidationWarning>()
         val bodyWidthCm = (m.chestCircumferenceCm + m.easeCm) / 2.0
@@ -1753,6 +1758,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Слишком высокая плотность (возможно, за 10 см?)",
                     message = "Указано ${f2(pp)} п./см × ${f2(pr)} р./см. Поля принимают значения именно в 1 см.",
+                    consequences = "Количество петель и рядов будет завышено примерно в 10 раз — изделие получится гигантским и не поместится на игольницу.",
                     recommendation = "Если вы измерили образец 10×10 см, разделите значения на 10 (например, ${f2(pp / 10.0)} и ${f2(pr / 10.0)}) или нажмите «Из образца».",
                     affectedFields = listOf(MeasurementField.GAUGE),
                 )
@@ -1763,6 +1769,7 @@ object PatternCalculator {
                     severity = WarningSeverity.INFO,
                     title = "Очень крупная пряжа",
                     message = "Низкая плотность (${f2(pp)} п/см × ${f2(pr)} р/см) дает большие округления до четных петель.",
+                    consequences = "Шаг округления в 2 петли даст заметное отклонение ширины (до 3–4 см), поэтому готовый свитер может отличаться от задуманной посадки.",
                     recommendation = "Перепроверьте замер образца после ВТО через кнопку «Из образца».",
                     affectedFields = listOf(MeasurementField.GAUGE),
                 )
@@ -1776,6 +1783,7 @@ object PatternCalculator {
                     severity = WarningSeverity.INFO,
                     title = "Отрицательная свобода облегания",
                     message = "Свитер будет сидеть в обтяжку (свобода ${f1(m.easeCm)} см при Ог ${f1(m.chestCircumferenceCm)} см).",
+                    consequences = "Полотно будет растягиваться на груди; если пряжа неэластичная, свитер окажется тесным и ограничит движения.",
                     recommendation = "Для классической посадки укажите свободу +6..+10 см, для облегающей резинки оставьте ${f1(m.easeCm)} см.",
                     affectedFields = listOf(MeasurementField.CHEST_WIDTH),
                 )
@@ -1786,6 +1794,7 @@ object PatternCalculator {
                     severity = WarningSeverity.INFO,
                     title = "Экстремальный оверсайз",
                     message = "Свобода облегания ${f1(m.easeCm)} см увеличивает ширину детали до ${f1(bodyWidthCm)} см.",
+                    consequences = "Линия плеча сильно съедет на руку, под проймой образуется большой объем лишней ткани, возрастет расход пряжи.",
                     recommendation = "Для комфортного оверсайза обычно достаточно +10..+20 см.",
                     affectedFields = listOf(MeasurementField.CHEST_WIDTH),
                 )
@@ -1801,6 +1810,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Сильный перепад между низом и грудью",
                     message = "Обхват низа (${f1(m.hemCircumferenceCm)} см) отличается от груди со свободой (${f1(chestWithEase)} см) более чем на 20 см.",
+                    consequences = "После резинки низа полотно резко расширится или сузится, образуя «пузырь» на талии или слишком узкий край, который будет задираться вверх.",
                     recommendation = "Рекомендуется задать обхват низа в диапазоне ${f1(recLow)}..${f1(recHigh)} см.",
                     affectedFields = listOf(MeasurementField.HEM_WIDTH, MeasurementField.CHEST_WIDTH),
                 )
@@ -1814,6 +1824,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Приталивание не имеет убавок",
                     message = "Обхват талии (${f1(m.waistCircumferenceCm)} см) не меньше обхвата груди со свободой (${f1(chestWithEase)} см).",
+                    consequences = "Приталенный силуэт не сформируется — полотно останется прямым, несмотря на включенный режим приталивания.",
                     recommendation = "Уменьшите обхват талии до ${f1(chestWithEase - 8.0)} см или отключите приталивание.",
                     affectedFields = listOf(MeasurementField.WAIST_WIDTH, MeasurementField.CHEST_WIDTH),
                 )
@@ -1829,17 +1840,20 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Слишком широкая горловина",
                     message = "Ширина горловины (${f1(m.neckWidthCm)} см) почти равна ширине детали (${f1(bodyWidthCm)} см) — плечи могут сползать.",
+                    consequences = "Вырез откроет ключицы и плечи, свитер будет постоянно соскальзывать в сторону или обнажать плечо при движении.",
                     recommendation = "Рекомендуется уменьшить ширину горловины до ${f1(recMax.coerceAtLeast(16.0))} см или увеличить свободу по груди.",
                     affectedFields = listOf(MeasurementField.NECK_WIDTH, MeasurementField.SHOULDER_WIDTH),
                 )
             )
         } else if (m.neckWidthCm < 14.0 && m.chestCircumferenceCm >= 80.0) {
+            val neckRange = if (gender == GarmentGender.MALE) "18.0..23.0 см" else "17.0..22.0 см"
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.WARNING,
                     title = "Узкая горловина",
                     message = "При ширине горловины ${f1(m.neckWidthCm)} см голова может проходить с трудом.",
-                    recommendation = "Для взрослого свитера рекомендуется ширина горловины 17.0..21.0 см.",
+                    consequences = "Готовый ворот будет давить на шею или вовсе не пропустит голову без деформации кеттельного шва и растяжения края.",
+                    recommendation = "Для взрослого свитера (${gender.titleRu.lowercase()}) рекомендуется ширина горловины $neckRange.",
                     affectedFields = listOf(MeasurementField.NECK_WIDTH),
                 )
             )
@@ -1853,6 +1867,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Плечи и горловина шире детали",
                     message = "Сумма (горловина ${f1(m.neckWidthCm)} + 2×плечо ${f1(m.shoulderWidthCm)} = ${f1(m.neckWidthCm + 2 * m.shoulderWidthCm)} см) не оставляет места для выемки проймы (ширина детали ${f1(bodyWidthCm)} см).",
+                    consequences = "Расчет принудительно сожмет плечи или сделает выемку проймы слишком мелкой — рукав повиснет ниже естественной точки плеча.",
                     recommendation = "Уменьшите ширину плеча до ${f1(maxRecShoulder)} см или увеличьте свободу по груди.",
                     affectedFields = listOf(MeasurementField.SHOULDER_WIDTH, MeasurementField.NECK_WIDTH, MeasurementField.CHEST_WIDTH),
                 )
@@ -1868,6 +1883,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Слишком глубокая пройма",
                     message = "Пройма (${f1(m.armholeDepthCm)} см) и скос плеча (${f1(slopeUsed)} см) занимают более 55% длины изделия (${f1(m.totalLengthCm)} см).",
+                    consequences = "Участок корпуса до подмышек станет слишком коротким: пройма опустится почти до талии и будет тянуть свитер вверх при поднятии рук.",
                     recommendation = "Рекомендуемая глубина проймы для этой длины: ${f1(recArmhole - 2.0)}..${f1(recArmhole + 2.0)} см (или увеличьте длину свитера).",
                     affectedFields = listOf(MeasurementField.ARMHOLE_DEPTH, MeasurementField.SHOULDER_SLOPE, MeasurementField.TOTAL_LENGTH),
                 )
@@ -1882,6 +1898,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Слишком высокая резинка низа",
                     message = "Резинка (${f1(m.hemRibHeightCm)} см) занимает половину или больше тела свитера до проймы (${f1(bodyAvailable)} см).",
+                    consequences = "Нижняя планка поднимется почти до уровня груди, визуально нарушив пропорции и стянув корпус.",
                     recommendation = "Стандартная высота резинки низа — 4.0..7.0 см.",
                     affectedFields = listOf(MeasurementField.HEM_RIB_HEIGHT, MeasurementField.TOTAL_LENGTH),
                 )
@@ -1895,6 +1912,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Росток спинки не меньше выреза переда",
                     message = "Глубина ростка спинки (${f1(m.backNeckDepthCm)} см) >= глубины горловины переда (${f1(m.frontNeckDepthCm)} см).",
+                    consequences = "Без анатомической разницы между передом и спинкой свитер будет «душить» спереди и перетягивать плечевые швы назад.",
                     recommendation = "Установите росток спинки 2.0..3.5 см, а глубину переда — от 7.5 см (для лодочки можно меньше).",
                     affectedFields = listOf(MeasurementField.BACK_NECK_DEPTH, MeasurementField.FRONT_NECK_DEPTH),
                 )
@@ -1908,6 +1926,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Крутой скос плеча",
                     message = "Скос плеча ${f1(m.shoulderSlopeCm)} см слишком велик относительно проймы (${f1(m.armholeDepthCm)} см).",
+                    consequences = "Плечевой шов резко уйдет вниз, образуя диагональные заломы от шеи к руке и излишнее натяжение у основания шеи.",
                     recommendation = "Обычный скос плеча для взрослого свитера составляет 2.5..4.5 см.",
                     affectedFields = listOf(MeasurementField.SHOULDER_SLOPE),
                 )
@@ -1921,6 +1940,7 @@ object PatternCalculator {
                     severity = WarningSeverity.INFO,
                     title = "Отрицательная свобода рукава",
                     message = "Рукав будет плотно облегать руку (свобода ${f1(m.sleeveEaseCm)} см).",
+                    consequences = "При сгибании руки в локте рукав может натягиваться, ограничивать движение и быстрее растягиваться на локтях.",
                     recommendation = "Для свободного или классического рукава рекомендуется свобода +3.0..+6.0 см.",
                     affectedFields = listOf(MeasurementField.UPPER_ARM_WIDTH),
                 )
@@ -1932,6 +1952,7 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Запястье шире или равно верху рукава",
                     message = "Обхват запястья (${f1(m.wristCircumferenceCm)} см) почти равен верху рукава со свободой (${f1(upperArmWithEase)} см).",
+                    consequences = "Рукав потеряет коническую форму (станет трубой или раструбом) и будет болтаться у кисти.",
                     recommendation = "Уменьшите обхват запястья до ${f1((upperArmWithEase - 8.0).coerceAtLeast(15.0))} см или увеличьте свободу рукава.",
                     affectedFields = listOf(MeasurementField.WRIST_WIDTH, MeasurementField.UPPER_ARM_WIDTH),
                 )
@@ -1948,6 +1969,7 @@ object PatternCalculator {
                         severity = WarningSeverity.WARNING,
                         title = "Непропорциональная высота оката рукава",
                         message = "Высота оката (${f1(m.sleeveCapHeightCm)} см) не согласована с глубиной проймы (${f1(m.armholeDepthCm)} см).",
+                        consequences = "При слишком низком окате под рукой появятся косые заломы, а при слишком высоком — рукав будет тянуть плечо и мешать подъему руки.",
                         recommendation = "Для втачного рукава высота оката обычно составляет 65–75% от глубины проймы: ${f1(m.armholeDepthCm * 0.65)}..${f1(m.armholeDepthCm * 0.75)} см.",
                         affectedFields = listOf(MeasurementField.SLEEVE_CAP_HEIGHT, MeasurementField.ARMHOLE_DEPTH),
                     )
@@ -1959,6 +1981,7 @@ object PatternCalculator {
                         severity = WarningSeverity.WARNING,
                         title = "Слишком короткий рукав для оката и манжеты",
                         message = "На расширение от манжеты (${f1(m.cuffRibHeightCm)} см) до оката (${f1(m.sleeveCapHeightCm)} см) почти не остается длины (длина рукава ${f1(m.sleeveLengthCm)} см).",
+                        consequences = "Прибавки рукава будут идти слишком часто (почти в каждом ряду), край полотна станет ступенчатым и будет морщить по шву.",
                         recommendation = "Увеличьте длину рукава минимум до ${f1(m.cuffRibHeightCm + m.sleeveCapHeightCm + 15.0)} см или уменьшите манжету/окат.",
                         affectedFields = listOf(MeasurementField.SLEEVE_LENGTH, MeasurementField.CUFF_RIB_HEIGHT, MeasurementField.SLEEVE_CAP_HEIGHT),
                     )

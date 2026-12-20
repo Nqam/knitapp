@@ -20,6 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +51,7 @@ import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.FormulaEntry
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.PiecePattern
+import com.nqam.knitapp.domain.model.WarningSeverity
 import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.adaptive.LayoutClass
 import com.nqam.knitapp.ui.components.AbbreviationsFootnoteCard
@@ -105,23 +110,50 @@ fun InstructionsScreen(
 @Composable
 private fun SummaryTab(pattern: CalculatedPattern, layoutInfo: AdaptiveLayoutInfo) {
     val isTwoCols = layoutInfo.isTablet
+    var warningsHidden by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (pattern.warnings.isNotEmpty()) {
+        if (pattern.warnings.isNotEmpty() && warningsHidden) {
+            item {
+                AssistChip(
+                    onClick = { warningsHidden = false },
+                    leadingIcon = { Icon(Icons.Default.Visibility, contentDescription = null) },
+                    label = { Text("Рекомендации скрыты (${pattern.warnings.size}) — показать") },
+                )
+            }
+        } else if (pattern.warnings.isNotEmpty()) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Проверка посадки и рекомендации", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Проверка посадки и рекомендации", style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { warningsHidden = true }) {
+                                Icon(Icons.Default.VisibilityOff, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Скрыть")
+                            }
+                        }
                         pattern.warnings.forEach { w ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("• ${w.title}: ${w.message}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                if (w.consequences.isNotBlank()) {
+                                    Text(
+                                        "  Последствия: ${w.consequences}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (w.severity == WarningSeverity.INFO) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.error,
+                                    )
+                                }
                                 if (w.recommendation.isNotBlank()) {
                                     Text("  Совет: ${w.recommendation}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                                 }

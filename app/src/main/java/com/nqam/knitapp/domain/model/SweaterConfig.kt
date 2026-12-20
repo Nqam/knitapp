@@ -59,6 +59,15 @@ enum class KnittingMode(
 }
 
 @Serializable
+enum class GarmentGender(
+    val titleRu: String,
+    val shortRu: String,
+) {
+    FEMALE("Женский", "Женский"),
+    MALE("Мужской", "Мужской"),
+}
+
+@Serializable
 enum class SizePreset(
     val titleRu: String,
     val euSize: String,
@@ -69,6 +78,8 @@ enum class SizePreset(
     L("L", "50"),
     XL("XL", "52–54"),
     XXL("XXL", "56"),
+    XXXL("3XL", "58"),
+    XXXXL("4XL", "60"),
     CUSTOM("Свои мерки", "—"),
 }
 
@@ -136,6 +147,7 @@ data class SweaterProject(
     val construction: ConstructionType = ConstructionType.SET_IN,
     val neckline: NecklineType = NecklineType.ROUND,
     val knittingMode: KnittingMode = KnittingMode.BOTH,
+    val gender: GarmentGender = GarmentGender.FEMALE,
     val sizePreset: SizePreset = SizePreset.M,
     val gauge: Gauge = Gauge(),
     val measurements: BodyMeasurements = BodyMeasurements(),

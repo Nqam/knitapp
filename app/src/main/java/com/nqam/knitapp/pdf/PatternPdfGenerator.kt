@@ -11,6 +11,8 @@ import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DrawingUnitMode
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.PiecePattern
+import com.nqam.knitapp.domain.model.SizePreset
+import com.nqam.knitapp.domain.model.WarningSeverity
 import com.nqam.knitapp.drawing.BlueprintStyle
 import com.nqam.knitapp.drawing.PatternDrawingRenderer
 import java.io.File
@@ -54,7 +56,10 @@ object PatternPdfGenerator {
             pageNum++
         }
 
-        // 2..N Technical Schematics: one full A4 page per piece with uniform physical scale
+        // 2. Dedicated Warnings & Fit Recommendations Section (always included in pattern file)
+        pageNum = drawWarningsPages(doc, pattern, pageNum)
+
+        // 3..N Technical Schematics: one full A4 page per piece with uniform physical scale
         val mainPieces = pattern.pieces.filter { it.id != "collar" }
         val areaTop = MARGIN + 48f
         val areaBottom = PAGE_H - 40f
@@ -124,10 +129,15 @@ object PatternPdfGenerator {
         val m = proj.measurements
         val dateStr = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
 
+        val sizeLabel = if (proj.sizePreset != SizePreset.CUSTOM) {
+            "${proj.sizePreset.titleRu} (${proj.sizePreset.euSize})"
+        } else {
+            "Свои мерки"
+        }
         drawHeader(
             canvas,
             "Выкройка свитера: ${proj.name}",
-            "Дата: $dateStr  |  ${proj.construction.titleRu}  |  ${proj.neckline.titleRu}  |  ${proj.knittingMode.titleRu}",
+            "Дата: $dateStr  |  ${proj.gender.titleRu}, $sizeLabel  |  ${proj.construction.titleRu}  |  ${proj.neckline.titleRu}  |  ${proj.knittingMode.shortRu}",
         )
 
         var y = MARGIN + 54f
@@ -236,15 +246,15 @@ object PatternPdfGenerator {
             y += nLines * 13f + 10f
         }
 
-        if (pattern.warnings.isNotEmpty() && y < PAGE_H - 110f) {
-            canvas.drawText("Рекомендации по посадке:", MARGIN, y, sectionPaint)
+        if (y < PAGE_H - 96f) {
+            canvas.drawText("Предупреждения и рекомендации по посадке:", MARGIN, y, sectionPaint)
             y += 13f
-            for (w in pattern.warnings.take(3)) {
-                val msg = "• ${w.title}: ${w.recommendation.ifBlank { w.message }}"
-                val lines = drawWrappedText(canvas, msg, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 11f)
-                y += lines * 11f + 3f
-                if (y > PAGE_H - 80f) break
+            val summaryMsg = if (pattern.warnings.isEmpty()) {
+                "Замечаний не выявлено — все мерки и пропорции соответствуют нормам (подробнее в разделе на стр. 2)."
+            } else {
+                "Выявлено предупреждений/советов: ${pattern.warnings.size}. Полный разбор с последствиями и рекомендациями см. в разделе «Предупреждения и рекомендации по посадке» (стр. 2)."
             }
+            drawWrappedText(canvas, summaryMsg, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 11.5f)
         }
 
         // Abbreviations footnote legend
@@ -265,6 +275,134 @@ object PatternPdfGenerator {
         )
 
         drawFooter(canvas, proj.name, pageNum)
+    }
+
+    private fun drawWarningsPages(doc: PdfDocument, pattern: CalculatedPattern, startPage: Int): Int {
+        var pageNum = startPage
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+        var canvas = page.canvas
+        drawHeader(
+            canvas,
+            "Предупреждения и рекомендации по посадке",
+            "Анализ пропорций, возможных последствий и советов по корректировке | ${pattern.project.name}",
+        )
+
+        var y = MARGIN + 52f
+        val maxContentW = PAGE_W - 2 * MARGIN - 16f
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B211E")
+            textSize = 9f
+        }
+        val consequencePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#9B2C2C")
+            textSize = 9f
+        }
+        val recPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1F4E79")
+            textSize = 9f
+        }
+        val fieldsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#5C534B")
+            textSize = 8.5f
+        }
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#DDD6C8")
+            style = Paint.Style.STROKE
+            strokeWidth = 0.8f
+        }
+
+        if (pattern.warnings.isEmpty()) {
+            val okBg = Paint().apply { color = Color.parseColor("#EDF7ED") }
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 54f), 6f, 6f, okBg)
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 54f), 6f, 6f, borderPaint)
+            canvas.drawText("Предупреждений по посадке нет", MARGIN + 10f, y + 20f, titlePaint)
+            drawWrappedText(
+                canvas,
+                "Все введенные мерки, прибавки и пропорции конструкции находятся в пределах стандартных норм.",
+                MARGIN + 10f,
+                y + 36f,
+                maxContentW,
+                bodyPaint,
+                12f,
+            )
+            drawFooter(canvas, pattern.project.name, pageNum)
+            doc.finishPage(page)
+            return pageNum + 1
+        }
+
+        for (w in pattern.warnings) {
+            val severityTag = when (w.severity) {
+                WarningSeverity.ERROR -> "[Критично]"
+                WarningSeverity.WARNING -> "[Предупреждение]"
+                WarningSeverity.INFO -> "[Информация]"
+            }
+            val headerLine = "$severityTag ${w.title}"
+            val headerLines = measureWrappedLines(headerLine, maxContentW, titlePaint)
+            val msgLines = measureWrappedLines("Проблема: ${w.message}", maxContentW, bodyPaint)
+            val consLines = if (w.consequences.isNotBlank()) {
+                measureWrappedLines("Последствия: ${w.consequences}", maxContentW, consequencePaint)
+            } else 0
+            val recLines = if (w.recommendation.isNotBlank()) {
+                measureWrappedLines("Рекомендация: ${w.recommendation}", maxContentW, recPaint)
+            } else 0
+            val fieldsText = if (w.affectedFields.isNotEmpty()) {
+                "Поля для корректировки: ${w.affectedFields.joinToString(", ") { it.titleRu }}"
+            } else ""
+            val fieldsLines = if (fieldsText.isNotEmpty()) measureWrappedLines(fieldsText, maxContentW, fieldsPaint) else 0
+
+            val cardH = 14f + headerLines * 13f + msgLines * 11.5f +
+                (if (consLines > 0) consLines * 11.5f + 3f else 0f) +
+                (if (recLines > 0) recLines * 11.5f + 3f else 0f) +
+                (if (fieldsLines > 0) fieldsLines * 11f + 3f else 0f) + 8f
+
+            if (y + cardH > PAGE_H - 42f) {
+                drawFooter(canvas, pattern.project.name, pageNum)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+                canvas = page.canvas
+                drawHeader(
+                    canvas,
+                    "Предупреждения и рекомендации (продолжение)",
+                    pattern.project.name,
+                )
+                y = MARGIN + 52f
+            }
+
+            val bgColor = when (w.severity) {
+                WarningSeverity.ERROR, WarningSeverity.WARNING -> Color.parseColor("#FDF3F2")
+                WarningSeverity.INFO -> Color.parseColor("#F4F6FA")
+            }
+            val rect = RectF(MARGIN, y, PAGE_W - MARGIN, y + cardH)
+            canvas.drawRoundRect(rect, 6f, 6f, Paint().apply { color = bgColor })
+            canvas.drawRoundRect(rect, 6f, 6f, borderPaint)
+
+            var cy = y + 16f
+            cy += drawWrappedText(canvas, headerLine, MARGIN + 8f, cy, maxContentW, titlePaint, 13f) * 13f
+            cy += drawWrappedText(canvas, "Проблема: ${w.message}", MARGIN + 8f, cy, maxContentW, bodyPaint, 11.5f) * 11.5f
+            if (w.consequences.isNotBlank()) {
+                cy += 3f
+                cy += drawWrappedText(canvas, "Последствия: ${w.consequences}", MARGIN + 8f, cy, maxContentW, consequencePaint, 11.5f) * 11.5f
+            }
+            if (w.recommendation.isNotBlank()) {
+                cy += 3f
+                cy += drawWrappedText(canvas, "Рекомендация: ${w.recommendation}", MARGIN + 8f, cy, maxContentW, recPaint, 11.5f) * 11.5f
+            }
+            if (fieldsText.isNotEmpty()) {
+                cy += 3f
+                drawWrappedText(canvas, fieldsText, MARGIN + 8f, cy, maxContentW, fieldsPaint, 11f)
+            }
+            y += cardH + 8f
+        }
+
+        drawFooter(canvas, pattern.project.name, pageNum)
+        doc.finishPage(page)
+        return pageNum + 1
     }
 
     private fun drawSinglePiecePage(

@@ -1,5 +1,7 @@
 package com.nqam.knitapp.data
 
+import com.nqam.knitapp.domain.engine.PatternCalculator
+import com.nqam.knitapp.domain.model.FitValidationWarning
 import com.nqam.knitapp.domain.model.SweaterProject
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -7,11 +9,21 @@ import kotlinx.serialization.json.Json
 import java.util.UUID
 
 @Serializable
+data class ExportedPatternWarning(
+    val severity: String,
+    val title: String,
+    val message: String,
+    val consequences: String = "",
+    val recommendation: String = "",
+)
+
+@Serializable
 data class KnitProjectFileEnvelope(
-    val formatVersion: Int = 1,
+    val formatVersion: Int = 2,
     val app: String = "KnitPattern Studio",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val project: SweaterProject,
+    val warnings: List<ExportedPatternWarning> = emptyList(),
 )
 
 object ProjectFileCodec {
@@ -22,11 +34,23 @@ object ProjectFileCodec {
         encodeDefaults = true
     }
 
-    fun encodeProject(project: SweaterProject): String {
+    fun encodeProject(
+        project: SweaterProject,
+        warnings: List<FitValidationWarning> = PatternCalculator.calculate(project).warnings,
+    ): String {
         val envelope = KnitProjectFileEnvelope(
-            formatVersion = 1,
+            formatVersion = 2,
             exportedAtMillis = System.currentTimeMillis(),
             project = project,
+            warnings = warnings.map { w ->
+                ExportedPatternWarning(
+                    severity = w.severity.name,
+                    title = w.title,
+                    message = w.message,
+                    consequences = w.consequences,
+                    recommendation = w.recommendation,
+                )
+            },
         )
         return json.encodeToString(envelope)
     }
