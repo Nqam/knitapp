@@ -146,30 +146,65 @@ object GitHubUpdateManager {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeTag = versionTag.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
         val destFile = File(updatesDir, "knitapp-$safeTag.apk")
+        val tmpFile = File(updatesDir, "knitapp-$safeTag.apk.tmp")
+        if (tmpFile.exists()) tmpFile.delete()
 
-        val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("User-Agent", "KnitPatternStudio-Android/${BuildConfig.VERSION_NAME}")
-        }
-
-        val total = conn.contentLengthLong
-        var readTotal = 0L
-        conn.inputStream.use { input ->
-            FileOutputStream(destFile).use { output ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count == -1) break
-                    output.write(buffer, 0, count)
-                    readTotal += count
-                    emit(DownloadProgress(bytesRead = readTotal, totalBytes = total, file = null))
+        var currentUrl = downloadUrl
+        var conn: HttpURLConnection? = null
+        try {
+            for (hop in 0..5) {
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "KnitPatternStudio-Android/${BuildConfig.VERSION_NAME}")
+                }
+                val code = c.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (loc.isNullOrBlank()) error("Пустой редирект при загрузке APK (HTTP $code)")
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    continue
+                }
+                if (code !in 200..299) {
+                    c.disconnect()
+                    error("Ошибка загрузки APK (HTTP $code)")
+                }
+                conn = c
+                break
+            }
+            val activeConn = conn ?: error("Слишком много перенаправлений при загрузке APK")
+            val total = activeConn.contentLengthLong
+            var readTotal = 0L
+            var lastEmitBytes = 0L
+            activeConn.inputStream.use { input ->
+                FileOutputStream(tmpFile).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        output.write(buffer, 0, count)
+                        readTotal += count
+                        if (readTotal - lastEmitBytes >= 64 * 1024) {
+                            lastEmitBytes = readTotal
+                            emit(DownloadProgress(bytesRead = readTotal, totalBytes = total, file = null))
+                        }
+                    }
                 }
             }
+            activeConn.disconnect()
+            if (destFile.exists()) destFile.delete()
+            if (!tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            emit(DownloadProgress(bytesRead = readTotal, totalBytes = total.coerceAtLeast(readTotal), file = destFile))
+        } catch (t: Throwable) {
+            if (tmpFile.exists()) tmpFile.delete()
+            throw t
         }
-        emit(DownloadProgress(bytesRead = readTotal, totalBytes = total.coerceAtLeast(readTotal), file = destFile))
     }.flowOn(Dispatchers.IO)
 
     fun canInstallPackages(context: Context): Boolean {

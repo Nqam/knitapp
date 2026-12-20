@@ -2,6 +2,7 @@ package com.nqam.knitapp.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,14 +12,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Architecture
 import androidx.compose.material.icons.filled.DesignServices
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -35,11 +39,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 import com.nqam.knitapp.ui.viewmodel.PdfUiState
 import com.nqam.knitapp.ui.viewmodel.UpdateUiState
@@ -50,7 +57,7 @@ enum class AppTab(
 ) {
     DESIGNER("Конструктор", Icons.Default.DesignServices),
     BLUEPRINT("Чертеж", Icons.Default.Architecture),
-    INSTRUCTIONS("Таблицы", Icons.Default.MenuBook),
+    INSTRUCTIONS("Таблицы", Icons.AutoMirrored.Filled.MenuBook),
     PROJECTS("Проекты", Icons.Default.Folder),
     SETTINGS("Настройки", Icons.Default.Settings),
 }
@@ -65,7 +72,7 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
     val showStartupUpdate by viewModel.showStartupUpdateDialog.collectAsStateWithLifecycle()
     val pdfState by viewModel.pdfState.collectAsStateWithLifecycle()
 
-    var currentTab by remember { mutableStateOf(AppTab.DESIGNER) }
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.DESIGNER) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val savePdfLauncher = rememberLauncherForActivityResult(
@@ -80,6 +87,10 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
         when (val st = pdfState) {
             is PdfUiState.Error -> {
                 snackbarHostState.showSnackbar(st.message)
+                viewModel.clearPdfState()
+            }
+            is PdfUiState.SavedToUserLocation -> {
+                snackbarHostState.showSnackbar("PDF выкройка сохранена")
                 viewModel.clearPdfState()
             }
             else -> Unit
@@ -118,6 +129,24 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
         )
     }
 
+    // PDF generating indicator
+    if (pdfState is PdfUiState.Generating) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Формирование PDF") },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    Text("Создаем чертежи, формулы и таблицы...")
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
     // PDF ready quick action dialog
     if (pdfState is PdfUiState.Ready) {
         val ready = pdfState as PdfUiState.Ready
@@ -126,13 +155,23 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
             title = { Text("PDF выкройка готова") },
             text = { Text("Файл ${ready.file.name} сформирован со всеми чертежами, формулами и таблицами.") },
             confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.sharePdf(ready.uri)
-                        viewModel.clearPdfState()
-                    },
-                ) {
-                    Text("Поделиться")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.sharePdf(ready.uri)
+                            viewModel.clearPdfState()
+                        },
+                    ) {
+                        Text("Поделиться")
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.openPdf(ready.uri)
+                            viewModel.clearPdfState()
+                        },
+                    ) {
+                        Text("Открыть")
+                    }
                 }
             },
             dismissButton = {
@@ -154,12 +193,12 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isTabletWide = maxWidth >= 700.dp
+        val layoutInfo = AdaptiveLayoutInfo.fromConstraints(maxWidth, maxHeight)
 
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (!isTabletWide) {
+                if (!layoutInfo.isTabletLandscape) {
                     NavigationBar {
                         AppTab.entries.forEach { tab ->
                             NavigationBarItem(
@@ -178,11 +217,11 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (isTabletWide) {
+                if (layoutInfo.isTabletLandscape) {
                     NavigationRail(
                         modifier = Modifier.fillMaxHeight(),
                     ) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         AppTab.entries.forEach { tab ->
                             NavigationRailItem(
                                 selected = currentTab == tab,
@@ -201,8 +240,8 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                             pattern = pattern,
                             settings = settings,
                             unitMode = unitMode,
-                            isTabletWide = isTabletWide,
-                            onExportPdf = { viewModel.exportPdf(openImmediately = true) },
+                            layoutInfo = layoutInfo,
+                            onExportPdf = { viewModel.exportPdf() },
                             onOpenFullBlueprint = { currentTab = AppTab.BLUEPRINT },
                         )
                         AppTab.BLUEPRINT -> BlueprintScreen(
@@ -210,25 +249,27 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                             pattern = pattern,
                             settings = settings,
                             unitMode = unitMode,
-                            onExportPdf = { viewModel.exportPdf(openImmediately = true) },
+                            layoutInfo = layoutInfo,
+                            onExportPdf = { viewModel.exportPdf() },
                         )
                         AppTab.INSTRUCTIONS -> InstructionsScreen(
                             viewModel = viewModel,
                             pattern = pattern,
-                            onExportPdf = { viewModel.exportPdf(openImmediately = true) },
+                            layoutInfo = layoutInfo,
+                            onExportPdf = { viewModel.exportPdf() },
                         )
                         AppTab.PROJECTS -> ProjectsScreen(
                             viewModel = viewModel,
                             projects = projects,
                             activeProjectId = pattern.project.id,
-                            isTabletWide = isTabletWide,
+                            layoutInfo = layoutInfo,
                             onOpenProject = { currentTab = AppTab.DESIGNER },
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             viewModel = viewModel,
                             settings = settings,
                             updateState = updateState,
-                            isTabletWide = isTabletWide,
+                            layoutInfo = layoutInfo,
                         )
                     }
                 }

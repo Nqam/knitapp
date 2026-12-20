@@ -50,6 +50,7 @@ sealed interface PdfUiState {
     data object Idle : PdfUiState
     data object Generating : PdfUiState
     data class Ready(val file: File, val uri: Uri) : PdfUiState
+    data object SavedToUserLocation : PdfUiState
     data class Error(val message: String) : PdfUiState
 }
 
@@ -107,10 +108,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val prevUnit = settings.value.defaultDrawingUnit
         viewModelScope.launch {
             settingsRepo.update(transform)
             val s = settingsRepo.settingsFlow.first()
-            _selectedDrawingUnit.value = s.defaultDrawingUnit
+            if (s.defaultDrawingUnit != prevUnit) {
+                _selectedDrawingUnit.value = s.defaultDrawingUnit
+            }
         }
     }
 
@@ -191,7 +195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportPdf(openImmediately: Boolean = true) {
+    fun exportPdf() {
         viewModelScope.launch {
             _pdfState.value = PdfUiState.Generating
             runCatching {
@@ -202,20 +206,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
                 _pdfState.value = PdfUiState.Ready(file, uri)
-                if (openImmediately) {
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/pdf")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { ctx.startActivity(viewIntent) }.onFailure {
-                        // Fallback to share chooser if no PDF viewer is installed
-                        sharePdf(uri)
-                    }
-                }
             }.onFailure { err ->
                 _pdfState.value = PdfUiState.Error(err.localizedMessage ?: "Ошибка создания PDF")
             }
+        }
+    }
+
+    fun openPdf(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { ctx.startActivity(viewIntent) }.onFailure {
+            sharePdf(uri)
         }
     }
 
@@ -242,7 +247,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         PatternPdfGenerator.generateToStream(pattern, out)
                     } ?: error("Не удалось открыть файл для записи")
                 }
-                _pdfState.value = PdfUiState.Idle
+                _pdfState.value = PdfUiState.SavedToUserLocation
             }.onFailure { err ->
                 _pdfState.value = PdfUiState.Error(err.localizedMessage ?: "Ошибка сохранения PDF")
             }

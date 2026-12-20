@@ -99,17 +99,24 @@ object PatternDrawingRenderer {
         val pieces = pattern.pieces
         if (pieces.isEmpty()) return
 
-        val cols = if (pieces.size <= 2) pieces.size else 2
+        val aspect = bounds.width() / bounds.height().coerceAtLeast(1f)
+        val cols = when {
+            pieces.size == 1 -> 1
+            aspect >= 1.45f && pieces.size == 3 -> 3
+            aspect <= 0.72f && bounds.width() < 700f -> 1
+            else -> 2
+        }
         val rows = (pieces.size + cols - 1) / cols
         val cellW = bounds.width() / cols
         val cellH = bounds.height() / rows
 
         // Use uniform scale across all pieces so proportions match visually
+        val cellScale = (min(cellW, cellH) / 360f).coerceIn(0.65f, 1.25f) * textScale
         val maxPieceW = pieces.maxOf { it.maxWidthCm }.coerceAtLeast(10.0)
         val maxPieceH = pieces.maxOf { it.maxHeightCm }.coerceAtLeast(10.0)
-        val marginPx = 64f * textScale
+        val marginPx = 56f * cellScale
         val availW = (cellW - 2f * marginPx).coerceAtLeast(40f)
-        val availH = (cellH - 2f * marginPx - 28f * textScale).coerceAtLeast(40f)
+        val availH = (cellH - 2f * marginPx - 28f * cellScale).coerceAtLeast(40f)
         val uniformPxPerCm = min(availW / maxPieceW.toFloat(), availH / maxPieceH.toFloat())
 
         pieces.forEachIndexed { index, piece ->
@@ -151,9 +158,10 @@ object PatternDrawingRenderer {
             canvas.drawRect(bounds, Paint().apply { color = colors.background })
         }
 
-        val padX = 62f * textScale
-        val padTop = 58f * textScale
-        val padBottom = 52f * textScale
+        val effectiveScale = (min(bounds.width(), bounds.height()) / 380f).coerceIn(0.65f, 1.35f) * textScale
+        val padX = 56f * effectiveScale
+        val padTop = 54f * effectiveScale
+        val padBottom = 48f * effectiveScale
         val availW = (bounds.width() - 2f * padX).coerceAtLeast(40f)
         val availH = (bounds.height() - padTop - padBottom).coerceAtLeast(40f)
 

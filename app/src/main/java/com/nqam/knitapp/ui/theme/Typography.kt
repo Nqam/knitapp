@@ -10,61 +10,67 @@ import com.nqam.knitapp.data.AppFontFamily
 object AppTypography {
 
     fun build(fontChoice: AppFontFamily, scale: Float): Typography {
-        val family = when (fontChoice) {
+        val headingFamily = when (fontChoice) {
             AppFontFamily.SANS_SERIF -> FontFamily.SansSerif
             AppFontFamily.SERIF -> FontFamily.Serif
             AppFontFamily.MONOSPACE -> FontFamily.Monospace
-            AppFontFamily.EDITORIAL_ROUNDED -> FontFamily.Cursive.takeIf { false } ?: FontFamily.SansSerif
+            AppFontFamily.EDITORIAL_ROUNDED -> FontFamily.Serif
+        }
+        val bodyFamily = when (fontChoice) {
+            AppFontFamily.SANS_SERIF -> FontFamily.SansSerif
+            AppFontFamily.SERIF -> FontFamily.Serif
+            AppFontFamily.MONOSPACE -> FontFamily.Monospace
+            AppFontFamily.EDITORIAL_ROUNDED -> FontFamily.SansSerif
         }
         val letterSpacingDelta = if (fontChoice == AppFontFamily.EDITORIAL_ROUNDED) 0.25.sp else 0.sp
 
         return Typography(
             headlineLarge = TextStyle(
-                fontFamily = family,
+                fontFamily = headingFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = (26f * scale).sp,
                 lineHeight = (32f * scale).sp,
                 letterSpacing = letterSpacingDelta,
             ),
             headlineMedium = TextStyle(
-                fontFamily = family,
+                fontFamily = headingFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (22f * scale).sp,
                 lineHeight = (28f * scale).sp,
                 letterSpacing = letterSpacingDelta,
             ),
             titleLarge = TextStyle(
-                fontFamily = family,
+                fontFamily = headingFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (19f * scale).sp,
                 lineHeight = (25f * scale).sp,
             ),
             titleMedium = TextStyle(
-                fontFamily = family,
+                fontFamily = headingFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (16f * scale).sp,
                 lineHeight = (22f * scale).sp,
             ),
             bodyLarge = TextStyle(
-                fontFamily = family,
+                fontFamily = bodyFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = (15f * scale).sp,
                 lineHeight = (21f * scale).sp,
             ),
             bodyMedium = TextStyle(
-                fontFamily = family,
+                fontFamily = bodyFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = (13.5f * scale).sp,
                 lineHeight = (19f * scale).sp,
             ),
             labelLarge = TextStyle(
-                fontFamily = family,
+                fontFamily = bodyFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = (13.5f * scale).sp,
                 lineHeight = (18f * scale).sp,
             ),
             labelSmall = TextStyle(
-                fontFamily = family,
+                fontFamily = bodyFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = (11f * scale).sp,
                 lineHeight = (15f * scale).sp,

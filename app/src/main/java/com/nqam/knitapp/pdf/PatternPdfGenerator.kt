@@ -229,14 +229,10 @@ object PatternPdfGenerator {
         y += 18f
         if (pattern.armholePerimeterCm != null && pattern.sleeveCapPerimeterCm != null) {
             val ease = pattern.sleeveCapPerimeterCm - pattern.armholePerimeterCm
-            canvas.drawText(
-                "Контроль втачивания рукава: длина проймы ${f1(pattern.armholePerimeterCm)} см, " +
-                    "длина оката ${f1(pattern.sleeveCapPerimeterCm)} см (посадка ${if (ease >= 0) "+" else ""}${f1(ease)} см).",
-                MARGIN,
-                y,
-                valuePaint,
-            )
-            y += 18f
+            val fitText = "Контроль втачивания рукава: длина проймы ${f1(pattern.armholePerimeterCm)} см, " +
+                "длина оката ${f1(pattern.sleeveCapPerimeterCm)} см (посадка ${if (ease >= 0) "+" else ""}${f1(ease)} см)."
+            val lines = drawWrappedText(canvas, fitText, MARGIN, y, PAGE_W - 2 * MARGIN, valuePaint, 13f)
+            y += lines * 13f + 8f
         }
 
         if (proj.notes.isNotBlank()) {
@@ -304,8 +300,12 @@ object PatternPdfGenerator {
         }
 
         var lastCat = ""
+        val maxContentW = PAGE_W - 2 * MARGIN - 12f
         for (f in pattern.formulas) {
-            if (y > PAGE_H - 90f) {
+            val symLines = measureWrappedLines("Формула: ${f.symbolicFormula}", maxContentW, textPaint)
+            val calcLines = measureWrappedLines("Расчет: ${f.substitutedFormula}  =  ${f.resultText}", maxContentW, boldPaint)
+            val cardH = 16f + (symLines + calcLines) * 12f + 8f
+            if (y + cardH > PAGE_H - 46f) {
                 drawFooter(canvas, pattern.project.name, pageNum)
                 doc.finishPage(page)
                 pageNum++
@@ -320,11 +320,13 @@ object PatternPdfGenerator {
                 y += 14f
                 lastCat = f.category
             }
-            canvas.drawRect(MARGIN, y - 9f, PAGE_W - MARGIN, y + 32f, Paint().apply { color = Color.parseColor("#FAF8F4") })
+            canvas.drawRect(MARGIN, y - 9f, PAGE_W - MARGIN, y - 9f + cardH, Paint().apply { color = Color.parseColor("#FAF8F4") })
             canvas.drawText(f.title, MARGIN + 6f, y + 2f, boldPaint)
-            canvas.drawText("Формула: ${f.symbolicFormula}", MARGIN + 6f, y + 14f, textPaint)
-            canvas.drawText("Расчет: ${f.substitutedFormula}  =  ${f.resultText}", MARGIN + 6f, y + 26f, boldPaint)
-            y += 42f
+            var cy = y + 14f
+            val usedSym = drawWrappedText(canvas, "Формула: ${f.symbolicFormula}", MARGIN + 6f, cy, maxContentW, textPaint, 12f)
+            cy += usedSym * 12f
+            drawWrappedText(canvas, "Расчет: ${f.substitutedFormula}  =  ${f.resultText}", MARGIN + 6f, cy, maxContentW, boldPaint, 12f)
+            y += cardH + 6f
         }
 
         drawFooter(canvas, pattern.project.name, pageNum)
@@ -392,7 +394,22 @@ object PatternPdfGenerator {
         y += 20f
 
         for (row in piece.rowTable) {
-            if (y > PAGE_H - 48f) {
+            val action = when (mode) {
+                KnittingMode.HAND -> row.handAction
+                KnittingMode.MACHINE -> row.machineAction
+                KnittingMode.BOTH -> "${row.handAction} / ${row.machineAction}"
+            }
+            val rowCells = listOf(
+                "[ ]",
+                "${row.rowNumber}",
+                f1(row.heightCm),
+                "${row.totalStitches}",
+                row.needleRange,
+                action,
+            )
+            val actionLines = measureWrappedLines(action, colWidths[5] - 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8f })
+            val rowH = (actionLines * 10.5f + 7f).coerceAtLeast(17f)
+            if (y + rowH > PAGE_H - 42f) {
                 drawFooter(canvas, pattern.project.name, pageNum)
                 doc.finishPage(page)
                 pageNum++
@@ -403,21 +420,8 @@ object PatternPdfGenerator {
                 drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
                 y += 20f
             }
-            val action = when (mode) {
-                KnittingMode.HAND -> row.handAction
-                KnittingMode.MACHINE -> row.machineAction
-                KnittingMode.BOTH -> row.handAction
-            }
-            val rowCells = listOf(
-                "[ ]",
-                "${row.rowNumber}",
-                f1(row.heightCm),
-                "${row.totalStitches}",
-                row.needleRange,
-                action.take(56),
-            )
-            drawTableRow(canvas, MARGIN, y, colWidths, rowCells, isHeader = false, highlight = row.isMilestone)
-            y += 17f
+            drawTableRow(canvas, MARGIN, y, colWidths, rowCells, isHeader = false, highlight = row.isMilestone, rowHeight = rowH)
+            y += rowH
         }
 
         drawFooter(canvas, pattern.project.name, pageNum)
@@ -433,9 +437,10 @@ object PatternPdfGenerator {
         cells: List<String>,
         isHeader: Boolean,
         highlight: Boolean = false,
+        rowHeight: Float? = null,
     ) {
         val totalW = colWidths.sum()
-        val h = if (isHeader) 20f else 17f
+        val h = rowHeight ?: if (isHeader) 20f else 17f
         val bg = when {
             isHeader -> Color.parseColor("#2B211E")
             highlight -> Color.parseColor("#F7EDE8")
@@ -457,9 +462,32 @@ object PatternPdfGenerator {
         var x = startX
         cells.forEachIndexed { idx, txt ->
             val w = colWidths.getOrElse(idx) { 50f }
-            canvas.drawText(txt, x + 4f, y + h - 5f, textPaint)
+            if (!isHeader && idx == cells.lastIndex && w > 120f) {
+                drawWrappedText(canvas, txt, x + 4f, y + 11f, w - 8f, textPaint, 10.5f)
+            } else {
+                canvas.drawText(txt, x + 4f, y + 12f, textPaint)
+            }
             x += w
         }
+    }
+
+    private fun measureWrappedLines(text: String, maxWidth: Float, paint: Paint): Int {
+        var totalLines = 0
+        for (paragraph in text.split('\n')) {
+            val words = paragraph.split(' ')
+            var currentLine = StringBuilder()
+            for (word in words) {
+                val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    currentLine = StringBuilder(candidate)
+                } else {
+                    totalLines++
+                    currentLine = StringBuilder(word)
+                }
+            }
+            if (currentLine.isNotEmpty()) totalLines++
+        }
+        return totalLines.coerceAtLeast(1)
     }
 
     private fun drawWrappedText(

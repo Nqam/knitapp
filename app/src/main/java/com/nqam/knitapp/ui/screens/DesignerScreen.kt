@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
@@ -29,13 +31,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +56,8 @@ import com.nqam.knitapp.domain.model.DrawingUnitMode
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
+import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
+import com.nqam.knitapp.ui.adaptive.LayoutClass
 import com.nqam.knitapp.ui.components.DecimalInputField
 import com.nqam.knitapp.ui.components.NecklineMiniIcon
 import com.nqam.knitapp.ui.components.PatternCanvasView
@@ -60,7 +71,7 @@ fun DesignerScreen(
     pattern: CalculatedPattern,
     settings: AppSettings,
     unitMode: DrawingUnitMode,
-    isTabletWide: Boolean,
+    layoutInfo: AdaptiveLayoutInfo,
     onExportPdf: () -> Unit,
     onOpenFullBlueprint: () -> Unit,
 ) {
@@ -75,54 +86,142 @@ fun DesignerScreen(
         )
     }
 
-    if (isTabletWide) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            // Left scrollable input panel
-            DesignerInputPanel(
-                viewModel = viewModel,
-                pattern = pattern,
-                onOpenSwatch = { showSwatchDialog = true },
-                modifier = Modifier
-                    .width(430.dp)
-                    .fillMaxHeight(),
-            )
-            // Right live schematic & summary pane
-            DesignerPreviewPane(
-                pattern = pattern,
-                settings = settings,
-                unitMode = unitMode,
-                onUnitChange = viewModel::setDrawingUnit,
-                onExportPdf = onExportPdf,
-                onOpenFullBlueprint = onOpenFullBlueprint,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            )
+    when (layoutInfo.layoutClass) {
+        LayoutClass.TABLET_LANDSCAPE -> {
+            val leftWidth = (layoutInfo.widthDp * 0.38f).coerceIn(360.dp, 460.dp)
+            Row(modifier = Modifier.fillMaxSize()) {
+                DesignerInputPanel(
+                    viewModel = viewModel,
+                    pattern = pattern,
+                    columns = 2,
+                    onOpenSwatch = { showSwatchDialog = true },
+                    modifier = Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight(),
+                )
+                VerticalDivider()
+                DesignerPreviewPane(
+                    pattern = pattern,
+                    settings = settings,
+                    unitMode = unitMode,
+                    onUnitChange = viewModel::setDrawingUnit,
+                    onExportPdf = onExportPdf,
+                    onOpenFullBlueprint = onOpenFullBlueprint,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
         }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            DesignerPreviewPane(
-                pattern = pattern,
-                settings = settings,
-                unitMode = unitMode,
-                onUnitChange = viewModel::setDrawingUnit,
-                onExportPdf = onExportPdf,
-                onOpenFullBlueprint = onOpenFullBlueprint,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(420.dp),
-            )
-            DesignerInputPanel(
-                viewModel = viewModel,
-                pattern = pattern,
-                onOpenSwatch = { showSwatchDialog = true },
-                scrollable = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
+
+        LayoutClass.TABLET_PORTRAIT -> {
+            var previewExpanded by rememberSaveable { mutableStateOf(true) }
+            val previewHeight = (layoutInfo.heightDp * 0.37f).coerceIn(280.dp, 440.dp)
+            val cols = if (layoutInfo.widthDp >= 720.dp) 3 else 2
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (previewExpanded) {
+                    DesignerPreviewPane(
+                        pattern = pattern,
+                        settings = settings,
+                        unitMode = unitMode,
+                        onUnitChange = viewModel::setDrawingUnit,
+                        onExportPdf = onExportPdf,
+                        onOpenFullBlueprint = onOpenFullBlueprint,
+                        onToggleCollapse = { previewExpanded = false },
+                        isCollapsed = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(previewHeight),
+                    )
+                } else {
+                    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Чертеж свернут • ${pattern.project.construction.titleRu}, ${pattern.project.neckline.titleRu}",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { previewExpanded = true }) {
+                                    Icon(Icons.Default.ExpandMore, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Показать чертеж")
+                                }
+                                Button(onClick = onExportPdf) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("PDF")
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                DesignerInputPanel(
+                    viewModel = viewModel,
+                    pattern = pattern,
+                    columns = cols,
+                    onOpenSwatch = { showSwatchDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+            }
+        }
+
+        LayoutClass.COMPACT_PHONE -> {
+            var phoneSubTab by rememberSaveable { mutableIntStateOf(0) }
+            Column(modifier = Modifier.fillMaxSize()) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    SegmentedButton(
+                        selected = phoneSubTab == 0,
+                        onClick = { phoneSubTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) {
+                        Text("Параметры")
+                    }
+                    SegmentedButton(
+                        selected = phoneSubTab == 1,
+                        onClick = { phoneSubTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) {
+                        Text("Чертеж")
+                    }
+                }
+                if (phoneSubTab == 0) {
+                    DesignerInputPanel(
+                        viewModel = viewModel,
+                        pattern = pattern,
+                        columns = 2,
+                        onOpenSwatch = { showSwatchDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
+                } else {
+                    DesignerPreviewPane(
+                        pattern = pattern,
+                        settings = settings,
+                        unitMode = unitMode,
+                        onUnitChange = viewModel::setDrawingUnit,
+                        onExportPdf = onExportPdf,
+                        onOpenFullBlueprint = onOpenFullBlueprint,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
+                }
+            }
         }
     }
 }
@@ -131,18 +230,16 @@ fun DesignerScreen(
 private fun DesignerInputPanel(
     viewModel: MainViewModel,
     pattern: CalculatedPattern,
+    columns: Int,
     onOpenSwatch: () -> Unit,
     modifier: Modifier = Modifier,
-    scrollable: Boolean = true,
 ) {
     val proj = pattern.project
     val m = proj.measurements
     val g = proj.gauge
 
-    val scrollMod = if (scrollable) modifier.verticalScroll(rememberScrollState()) else modifier
-
     Surface(
-        modifier = scrollMod,
+        modifier = modifier.verticalScroll(rememberScrollState()),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
     ) {
@@ -160,7 +257,6 @@ private fun DesignerInputPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Size presets
             SectionTitle("Типовой размер")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -178,29 +274,49 @@ private fun DesignerInputPanel(
                 }
             }
 
-            // Construction type
             SectionTitle("Конструкция свитера")
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ConstructionType.entries.forEach { type ->
-                    val selected = proj.construction == type
-                    Card(
-                        onClick = { viewModel.setConstruction(type) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        ),
-                        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(type.titleRu, style = MaterialTheme.typography.titleMedium)
-                            Text(type.subtitleRu, style = MaterialTheme.typography.bodyMedium)
+            if (columns >= 3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ConstructionType.entries.forEach { type ->
+                        val selected = proj.construction == type
+                        Card(
+                            onClick = { viewModel.setConstruction(type) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            ),
+                            border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(type.titleRu, style = MaterialTheme.typography.titleMedium)
+                                Text(type.subtitleRu, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ConstructionType.entries.forEach { type ->
+                        val selected = proj.construction == type
+                        Card(
+                            onClick = { viewModel.setConstruction(type) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            ),
+                            border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text(type.titleRu, style = MaterialTheme.typography.titleMedium)
+                                Text(type.subtitleRu, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
             }
 
-            // Neckline shape with vector icons
             SectionTitle("Форма воротника / выреза")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -232,7 +348,6 @@ private fun DesignerInputPanel(
                 }
             }
 
-            // Knitting mode
             SectionTitle("Способ вязания")
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -249,7 +364,6 @@ private fun DesignerInputPanel(
 
             HorizontalDivider()
 
-            // Gauge section
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -283,19 +397,31 @@ private fun DesignerInputPanel(
 
             HorizontalDivider()
 
-            // Body Measurements
             SectionTitle("Мерки корпуса (см)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Обхват груди", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Свобода облег.", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f))
+            if (columns >= 3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Обхват груди", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Свобода облег.", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true)
+                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Обхват груди", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Свобода облег.", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f))
+                }
             }
 
             Row(
@@ -314,34 +440,68 @@ private fun DesignerInputPanel(
             }
 
             SectionTitle("Плечо и горловина (см)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f))
-                if (proj.neckline == NecklineType.TURTLENECK) {
-                    DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
+            if (columns >= 3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f))
+                    if (proj.neckline == NecklineType.TURTLENECK) {
+                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f))
+                    if (proj.neckline == NecklineType.TURTLENECK) {
+                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
 
             SectionTitle("Рукав (см)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f))
-                DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f))
-            }
-            if (proj.construction == ConstructionType.SET_IN) {
-                DecimalInputField("Высота оката рукава", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.fillMaxWidth())
+            if (columns >= 3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f))
+                    if (proj.construction == ConstructionType.SET_IN) {
+                        DecimalInputField("Высота оката рукава", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f))
+                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f))
+                }
+                if (proj.construction == ConstructionType.SET_IN) {
+                    DecimalInputField("Высота оката рукава", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.fillMaxWidth())
+                }
             }
 
             OutlinedTextField(
@@ -366,9 +526,10 @@ private fun DesignerPreviewPane(
     onExportPdf: () -> Unit,
     onOpenFullBlueprint: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleCollapse: (() -> Unit)? = null,
+    isCollapsed: Boolean = false,
 ) {
     Column(modifier = modifier.padding(12.dp)) {
-        // Top action & status bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -389,6 +550,13 @@ private fun DesignerPreviewPane(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            if (onToggleCollapse != null && !isCollapsed) {
+                TextButton(onClick = onToggleCollapse) {
+                    Icon(Icons.Default.ExpandLess, contentDescription = null)
+                    Text("Свернуть")
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             Button(onClick = onExportPdf) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
@@ -396,7 +564,6 @@ private fun DesignerPreviewPane(
             }
         }
 
-        // Fit warnings banner if any
         if (pattern.warnings.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Card(
@@ -419,7 +586,6 @@ private fun DesignerPreviewPane(
 
         Spacer(Modifier.height(8.dp))
 
-        // Interactive Canvas
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -447,7 +613,6 @@ private fun DesignerPreviewPane(
 
         Spacer(Modifier.height(8.dp))
 
-        // Bottom quick summary chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()

@@ -61,4 +61,66 @@ class PatternCalculatorTest {
         val result = PatternCalculator.calculate(project)
         assertTrue(result.warnings.any { it.title.contains("горловин", ignoreCase = true) })
     }
+
+    @Test
+    fun `deep v-neck starting below armhole has matching contour and row table`() {
+        val meas = SizePresets.measurementsFor(SizePreset.M).copy(
+            armholeDepthCm = 20.0,
+            frontNeckDepthCm = 26.0,
+        )
+        val project = SweaterProject(
+            id = "deep-v",
+            name = "Deep V",
+            construction = ConstructionType.SET_IN,
+            neckline = NecklineType.V_NECK,
+            measurements = meas,
+        )
+        val result = PatternCalculator.calculate(project)
+        val front = result.pieces.first { it.id == "front" }
+        val armholeStart = front.checkpoints.first { it.label == "Начало проймы" }
+        val neckStart = front.checkpoints.first { it.label == "Начало горловины" }
+        assertTrue(
+            "Deep V-neck (${neckStart.rowNumber}) should start below armhole (${armholeStart.rowNumber})",
+            neckStart.rowNumber < armholeStart.rowNumber,
+        )
+        assertTrue(neckStart.heightCm < armholeStart.heightCm)
+    }
+
+    @Test
+    fun `raglan stitches decrease monotonically without double-subtracting neckline`() {
+        val meas = SizePresets.measurementsFor(SizePreset.M)
+        val project = SweaterProject(
+            id = "raglan-mono",
+            name = "Raglan Test",
+            construction = ConstructionType.RAGLAN,
+            neckline = NecklineType.ROUND,
+            measurements = meas,
+        )
+        val result = PatternCalculator.calculate(project)
+        val back = result.pieces.first { it.id == "back" }
+        val topCheckpoint = back.checkpoints.first { it.label == "Верх плеча" }
+        assertEquals(0, topCheckpoint.stitches)
+        val afterHemRows = back.rowTable.filter { it.rowNumber >= 20 }
+        for (i in 1 until afterHemRows.size) {
+            assertTrue(
+                "Row ${afterHemRows[i].rowNumber} (${afterHemRows[i].totalStitches}) > prev (${afterHemRows[i - 1].totalStitches})",
+                afterHemRows[i].totalStitches <= afterHemRows[i - 1].totalStitches,
+            )
+        }
+    }
+
+    @Test
+    fun `negative ease is preserved and emits info warning`() {
+        val meas = SizePresets.measurementsFor(SizePreset.M).copy(easeCm = -4.0)
+        val project = SweaterProject(
+            id = "neg-ease",
+            name = "Fitted Sweater",
+            measurements = meas,
+        )
+        val result = PatternCalculator.calculate(project)
+        assertTrue(result.warnings.any { it.title.contains("Отрицательная", ignoreCase = true) })
+        val back = result.pieces.first { it.id == "back" }
+        val chestCheckpoint = back.checkpoints.first { it.label == "Начало проймы" }
+        assertTrue(chestCheckpoint.widthCm < 48.0)
+    }
 }

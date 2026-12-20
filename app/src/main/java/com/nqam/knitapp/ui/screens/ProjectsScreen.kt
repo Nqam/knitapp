@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nqam.knitapp.domain.model.SweaterProject
+import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
+import com.nqam.knitapp.ui.adaptive.LayoutClass
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,10 +43,15 @@ fun ProjectsScreen(
     viewModel: MainViewModel,
     projects: List<SweaterProject>,
     activeProjectId: String,
-    isTabletWide: Boolean,
+    layoutInfo: AdaptiveLayoutInfo,
     onOpenProject: () -> Unit,
 ) {
     val formatter = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
+    val columns = when (layoutInfo.layoutClass) {
+        LayoutClass.TABLET_LANDSCAPE -> 3
+        LayoutClass.TABLET_PORTRAIT -> 2
+        LayoutClass.COMPACT_PHONE -> 1
+    }
 
     Column(
         modifier = Modifier
@@ -56,10 +63,11 @@ fun ProjectsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Мои проекты выкроек", style = MaterialTheme.typography.headlineMedium)
                 Text("Сохраняются локально на устройстве", style = MaterialTheme.typography.bodyMedium)
             }
+            Spacer(Modifier.width(8.dp))
             Button(
                 onClick = {
                     viewModel.createNewProject()
@@ -75,7 +83,7 @@ fun ProjectsScreen(
         Spacer(Modifier.height(14.dp))
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(if (isTabletWide) 3 else 1),
+            columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

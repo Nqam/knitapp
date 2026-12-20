@@ -23,7 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +32,7 @@ import com.nqam.knitapp.data.AppSettings
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DrawingUnitMode
 import com.nqam.knitapp.drawing.BlueprintStyle
+import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.components.PatternCanvasView
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 
@@ -41,9 +42,10 @@ fun BlueprintScreen(
     pattern: CalculatedPattern,
     settings: AppSettings,
     unitMode: DrawingUnitMode,
+    layoutInfo: AdaptiveLayoutInfo,
     onExportPdf: () -> Unit,
 ) {
-    var selectedPieceId by remember { mutableStateOf<String?>(null) }
+    var selectedPieceId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedPiece = pattern.pieces.firstOrNull { it.id == selectedPieceId }
 
     Column(
@@ -91,7 +93,7 @@ fun BlueprintScreen(
             Button(onClick = onExportPdf) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("PDF")
+                Text(if (layoutInfo.isTabletLandscape) "Экспорт PDF" else "PDF")
             }
         }
 

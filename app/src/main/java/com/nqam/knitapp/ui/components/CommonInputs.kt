@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -40,17 +41,21 @@ fun DecimalInputField(
     onValueChange: (Double) -> Unit,
     modifier: Modifier = Modifier,
     decimals: Int = 1,
+    allowNegative: Boolean = false,
 ) {
     val formatted = remember(value, decimals) {
         String.format(Locale.US, "%.${decimals}f", value).trimEnd('0').trimEnd('.')
-            .let { if (it.isEmpty()) "0" else it }
+            .let { if (it.isEmpty() || it == "-") "0" else it }
     }
     var text by remember { mutableStateOf(formatted) }
+    var isFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value) {
-        val parsed = text.replace(',', '.').toDoubleOrNull()
-        if (parsed == null || kotlin.math.abs(parsed - value) > 0.001) {
-            text = formatted
+    LaunchedEffect(value, isFocused) {
+        if (!isFocused) {
+            val parsed = text.replace(',', '.').toDoubleOrNull()
+            if (parsed == null || kotlin.math.abs(parsed - value) > 0.001) {
+                text = formatted
+            }
         }
     }
 
@@ -60,14 +65,16 @@ fun DecimalInputField(
             val clean = raw.replace(',', '.')
             text = clean
             clean.toDoubleOrNull()?.let { v ->
-                if (v >= 0.0) onValueChange(v)
+                if (allowNegative || v >= 0.0) onValueChange(v)
             }
         },
         label = { Text(label, maxLines = 1) },
         suffix = { Text(suffix) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { focusState ->
+            isFocused = focusState.isFocused
+        },
     )
 }
 
@@ -175,34 +182,36 @@ fun NecklineMiniIcon(
         val w = size.width
         val h = size.height
         val path = Path().apply {
-            // Outer shoulders
-            moveTo(w * 0.1f, h * 0.35f)
-            lineTo(w * 0.3f, h * 0.22f)
-            when (neckline) {
-                NecklineType.ROUND -> {
-                    cubicTo(w * 0.35f, h * 0.58f, w * 0.65f, h * 0.58f, w * 0.7f, h * 0.22f)
+            if (neckline == NecklineType.BOAT) {
+                moveTo(w * 0.1f, h * 0.35f)
+                lineTo(w * 0.22f, h * 0.25f)
+                quadraticTo(w * 0.5f, h * 0.38f, w * 0.78f, h * 0.25f)
+                lineTo(w * 0.9f, h * 0.35f)
+            } else {
+                moveTo(w * 0.1f, h * 0.35f)
+                lineTo(w * 0.3f, h * 0.22f)
+                when (neckline) {
+                    NecklineType.ROUND -> {
+                        cubicTo(w * 0.35f, h * 0.58f, w * 0.65f, h * 0.58f, w * 0.7f, h * 0.22f)
+                    }
+                    NecklineType.V_NECK -> {
+                        lineTo(w * 0.5f, h * 0.68f)
+                        lineTo(w * 0.7f, h * 0.22f)
+                    }
+                    NecklineType.SQUARE -> {
+                        lineTo(w * 0.3f, h * 0.55f)
+                        lineTo(w * 0.7f, h * 0.55f)
+                        lineTo(w * 0.7f, h * 0.22f)
+                    }
+                    NecklineType.TURTLENECK -> {
+                        lineTo(w * 0.34f, h * 0.08f)
+                        lineTo(w * 0.66f, h * 0.08f)
+                        lineTo(w * 0.7f, h * 0.22f)
+                    }
+                    NecklineType.BOAT -> Unit
                 }
-                NecklineType.V_NECK -> {
-                    lineTo(w * 0.5f, h * 0.68f)
-                    lineTo(w * 0.7f, h * 0.22f)
-                }
-                NecklineType.BOAT -> {
-                    moveTo(w * 0.1f, h * 0.35f)
-                    lineTo(w * 0.22f, h * 0.25f)
-                    quadraticTo(w * 0.5f, h * 0.38f, w * 0.78f, h * 0.25f)
-                }
-                NecklineType.SQUARE -> {
-                    lineTo(w * 0.3f, h * 0.55f)
-                    lineTo(w * 0.7f, h * 0.55f)
-                    lineTo(w * 0.7f, h * 0.22f)
-                }
-                NecklineType.TURTLENECK -> {
-                    lineTo(w * 0.34f, h * 0.08f)
-                    lineTo(w * 0.66f, h * 0.08f)
-                    lineTo(w * 0.7f, h * 0.22f)
-                }
+                lineTo(w * 0.9f, h * 0.35f)
             }
-            lineTo(w * 0.9f, h * 0.35f)
         }
         drawPath(
             path = path,

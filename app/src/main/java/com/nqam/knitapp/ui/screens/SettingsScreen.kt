@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import com.nqam.knitapp.data.ThemeMode
 import com.nqam.knitapp.domain.model.DrawingUnitMode
 import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.drawing.BlueprintStyle
+import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.theme.ColorPalettes
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 import com.nqam.knitapp.ui.viewmodel.UpdateUiState
@@ -57,7 +59,7 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     settings: AppSettings,
     updateState: UpdateUiState,
-    isTabletWide: Boolean,
+    layoutInfo: AdaptiveLayoutInfo,
 ) {
     val scrollState = rememberScrollState()
 
@@ -66,11 +68,15 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(scrollState)
             .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Настройки и кастомизация", style = MaterialTheme.typography.headlineMedium)
-
-        if (isTabletWide) {
+        if (layoutInfo.isTabletLandscape) {
+            Text(
+                "Настройки и кастомизация",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -91,9 +97,15 @@ fun SettingsScreen(
                 }
             }
         } else {
-            AppearanceCard(viewModel, settings)
-            BlueprintDefaultsCard(viewModel, settings)
-            UpdatesCard(viewModel, settings, updateState)
+            Column(
+                modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("Настройки и кастомизация", style = MaterialTheme.typography.headlineMedium)
+                AppearanceCard(viewModel, settings)
+                BlueprintDefaultsCard(viewModel, settings)
+                UpdatesCard(viewModel, settings, updateState)
+            }
         }
     }
 }

@@ -441,7 +441,7 @@ object PatternCalculator {
         }
 
         // Neckline shaping
-        val neckStartRow = max(bodyToArmholeRows, totalRows - neckDepthRows)
+        val neckStartRow = (totalRows - neckDepthRows).coerceIn(hemRibRows + 2, totalRows - 2)
         val effectiveNeck = if (!isFront && neckline != NecklineType.BOAT) NecklineType.ROUND else neckline
         val sideNeckSts = neckWidthSts / 2
 
@@ -549,7 +549,7 @@ object PatternCalculator {
 
         // Shoulder slope
         if (construction != ConstructionType.RAGLAN && shoulderStsPerSide > 0) {
-            val slopeStartRow = max(neckStartRow, totalRows - shoulderSlopeRows)
+            val slopeStartRow = (totalRows - shoulderSlopeRows).coerceIn(bodyToArmholeRows + 2, totalRows - 2)
             shapingSteps.addAll(
                 distributeShoulderSlope(
                     shoulderStitches = shoulderStsPerSide,
@@ -609,21 +609,22 @@ object PatternCalculator {
         if (construction != ConstructionType.RAGLAN) {
             contour.add(Point2D(cx - halfNeck, totalHeightCm))
         }
-        val neckStartY = totalHeightCm - neckDepthCm
+        val neckStartY = neckStartRow / pr
+        val actualNeckDepthCm = totalHeightCm - neckStartY
         when (effectiveNeck) {
             NecklineType.ROUND, NecklineType.TURTLENECK, NecklineType.BOAT -> {
                 val steps = 8
                 for (i in 1 until steps) {
                     val t = i.toDouble() / steps
                     val x = cx - halfNeck * cos(t * PI / 2.0)
-                    val y = totalHeightCm - neckDepthCm * sin(t * PI / 2.0)
+                    val y = totalHeightCm - actualNeckDepthCm * sin(t * PI / 2.0)
                     contour.add(Point2D(x, y))
                 }
                 contour.add(Point2D(cx, neckStartY))
                 for (i in 1 until steps) {
                     val t = i.toDouble() / steps
                     val x = cx + halfNeck * sin(t * PI / 2.0)
-                    val y = totalHeightCm - neckDepthCm * cos(t * PI / 2.0)
+                    val y = totalHeightCm - actualNeckDepthCm * cos(t * PI / 2.0)
                     contour.add(Point2D(x, y))
                 }
             }
@@ -711,11 +712,13 @@ object PatternCalculator {
         )
 
         // Control checkpoints
+        val topRemainingSts = if (construction == ConstructionType.RAGLAN) 0 else shoulderStsPerSide * 2
+        val topRemainingWidthCm = topRemainingSts / pp
         checkpoints.add(ControlCheckpoint("Набор (низ)", 0.0, 1, hemWidthCm, hemWidthSts, formatNeedleRange(hemWidthSts)))
         checkpoints.add(ControlCheckpoint("Конец резинки", hemHeightCm, hemRibRows, bodyWidthCm, bodyWidthSts, formatNeedleRange(bodyWidthSts)))
         checkpoints.add(ControlCheckpoint("Начало проймы", armholeStartCm, bodyToArmholeRows, bodyWidthCm, bodyWidthSts, formatNeedleRange(bodyWidthSts)))
         checkpoints.add(ControlCheckpoint("Начало горловины", neckStartY, neckStartRow, topHalfWidth * 2.0, (topHalfWidth * 2.0 * pp).roundToInt(), formatNeedleRange((topHalfWidth * 2.0 * pp).roundToInt())))
-        checkpoints.add(ControlCheckpoint("Верх плеча", totalHeightCm, totalRows, neckWidthCm, neckWidthSts, formatNeedleRange(neckWidthSts)))
+        checkpoints.add(ControlCheckpoint("Верх плеча", totalHeightCm, totalRows, topRemainingWidthCm, topRemainingSts, if (topRemainingSts > 0) formatNeedleRange(topRemainingSts) else "Закрыто"))
 
         // Build chronological row table (every milestone + every 10 rows)
         val milestoneRows = sortedSetOf(1, hemRibRows, bodyToArmholeRows, neckStartRow, totalRows)
@@ -742,18 +745,18 @@ object PatternCalculator {
                 neckWidthSts = neckWidthSts,
                 totalRows = totalRows,
             )
-            val stepForRow = shapingSteps.firstOrNull { r in it.startRow..it.endRow && ((r - it.startRow) % it.everyNRows == 0) }
+            val stepsForRow = shapingSteps.filter { r in it.startRow..it.endRow && ((r - it.startRow) % it.everyNRows == 0) }
             val handAct = when {
                 r == 1 -> "Набор $hemWidthSts п., вязать резинкой"
                 r == hemRibRows -> "Конец резинки, переход на основной узор ($bodyWidthSts п.)"
-                stepForRow != null -> stepForRow.handText
+                stepsForRow.isNotEmpty() -> stepsForRow.joinToString(" + ") { it.handText }
                 r == totalRows -> "Закрыть оставшиеся петли / завершить деталь"
                 else -> "Контроль полотна (прямое вязание)"
             }
             val machAct = when {
                 r == 1 -> "Выставить ${formatNeedleRange(hemWidthSts)}, набрать, резинка"
                 r == hemRibRows -> "Перейти на кулирную гладь (${formatNeedleRange(bodyWidthSts)})"
-                stepForRow != null -> stepForRow.machineText
+                stepsForRow.isNotEmpty() -> stepsForRow.joinToString(" + ") { it.machineText }
                 r == totalRows -> "Сглаживающий ряд, закрыть петли"
                 else -> "Контроль счетчика рядов"
             }
@@ -766,7 +769,7 @@ object PatternCalculator {
                     needleRange = formatNeedleRange(sts),
                     handAction = handAct,
                     machineAction = machAct,
-                    isMilestone = stepForRow != null || r == 1 || r == hemRibRows || r == bodyToArmholeRows || r == neckStartRow || r == totalRows,
+                    isMilestone = stepsForRow.isNotEmpty() || r == 1 || r == hemRibRows || r == bodyToArmholeRows || r == neckStartRow || r == totalRows,
                 )
             )
         }
@@ -1062,16 +1065,16 @@ object PatternCalculator {
                     roundToEven(upperArmSts - (upperArmSts - topBindOffSts) * t, topBindOffSts)
                 }
             }
-            val stepForRow = shapingSteps.firstOrNull { r in it.startRow..it.endRow && ((r - it.startRow) % it.everyNRows == 0) }
+            val stepsForRow = shapingSteps.filter { r in it.startRow..it.endRow && ((r - it.startRow) % it.everyNRows == 0) }
             RowInstruction(
                 rowNumber = r,
                 heightCm = r / pr,
                 widthCm = sts / pp,
                 totalStitches = sts,
                 needleRange = formatNeedleRange(sts),
-                handAction = stepForRow?.handText ?: if (r == 1) "Набор $cuffSts п., манжета" else "Прямое вязание / контроль",
-                machineAction = stepForRow?.machineText ?: if (r == 1) "Набрать ${formatNeedleRange(cuffSts)}, манжета" else "Контроль счетчика",
-                isMilestone = stepForRow != null || r == 1 || r == cuffRows || r == capStartRow || r == totalSleeveRows,
+                handAction = if (stepsForRow.isNotEmpty()) stepsForRow.joinToString(" + ") { it.handText } else if (r == 1) "Набор $cuffSts п., манжета" else "Прямое вязание / контроль",
+                machineAction = if (stepsForRow.isNotEmpty()) stepsForRow.joinToString(" + ") { it.machineText } else if (r == 1) "Набрать ${formatNeedleRange(cuffSts)}, манжета" else "Контроль счетчика",
+                isMilestone = stepsForRow.isNotEmpty() || r == 1 || r == cuffRows || r == capStartRow || r == totalSleeveRows,
             )
         }
 
@@ -1205,21 +1208,39 @@ object PatternCalculator {
         totalRows: Int,
     ): Int {
         if (row <= hemRibRows) return hemWidthSts
-        if (row <= bodyToArmholeRows) return bodyWidthSts
-        val armProgress = ((row - bodyToArmholeRows).toDouble() / max(1, armholeRows)).coerceIn(0.0, 1.0)
-        val afterArmhole = when (construction) {
-            ConstructionType.DROP_SHOULDER -> bodyWidthSts
-            ConstructionType.RAGLAN -> roundToEven(bodyWidthSts - 2 * armholeIndentStsPerSide * armProgress, neckWidthSts)
-            ConstructionType.SET_IN -> {
-                val curveProgress = min(1.0, armProgress / 0.45)
-                roundToEven(bodyWidthSts - 2 * armholeIndentStsPerSide * curveProgress, 12)
+        if (row <= bodyToArmholeRows) {
+            // If deep neckline starts below armhole, reflect neckline split
+            return if (row >= neckStartRow) {
+                val neckProgress = ((row - neckStartRow).toDouble() / max(1, totalRows - neckStartRow)).coerceIn(0.0, 1.0)
+                max(8, (bodyWidthSts - neckWidthSts * neckProgress).roundToInt())
+            } else {
+                bodyWidthSts
             }
         }
-        return if (row >= neckStartRow) {
-            val neckProgress = ((row - neckStartRow).toDouble() / max(1, totalRows - neckStartRow)).coerceIn(0.0, 1.0)
-            max(8, (afterArmhole - neckWidthSts * neckProgress).roundToInt())
-        } else {
-            afterArmhole
+        val armProgress = ((row - bodyToArmholeRows).toDouble() / max(1, armholeRows)).coerceIn(0.0, 1.0)
+        return when (construction) {
+            ConstructionType.DROP_SHOULDER -> {
+                if (row >= neckStartRow) {
+                    val neckProgress = ((row - neckStartRow).toDouble() / max(1, totalRows - neckStartRow)).coerceIn(0.0, 1.0)
+                    max(8, (bodyWidthSts - neckWidthSts * neckProgress).roundToInt())
+                } else {
+                    bodyWidthSts
+                }
+            }
+            ConstructionType.RAGLAN -> {
+                // Raglan tapers from bodyWidthSts down to neckWidthSts at top
+                roundToEven(bodyWidthSts - 2 * armholeIndentStsPerSide * armProgress, neckWidthSts)
+            }
+            ConstructionType.SET_IN -> {
+                val curveProgress = min(1.0, armProgress / 0.45)
+                val afterArmhole = roundToEven(bodyWidthSts - 2 * armholeIndentStsPerSide * curveProgress, 12)
+                if (row >= neckStartRow) {
+                    val neckProgress = ((row - neckStartRow).toDouble() / max(1, totalRows - neckStartRow)).coerceIn(0.0, 1.0)
+                    max(8, (afterArmhole - neckWidthSts * neckProgress).roundToInt())
+                } else {
+                    afterArmhole
+                }
+            }
         }
     }
 
