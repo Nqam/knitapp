@@ -26,6 +26,7 @@ import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
 import com.nqam.knitapp.domain.model.SweaterProject
+import com.nqam.knitapp.domain.model.TrashedProject
 import com.nqam.knitapp.pdf.PatternPdfGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +67,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
 
     val projects: StateFlow<List<SweaterProject>> = projectRepo.projects
+    val trashedProjects: StateFlow<List<TrashedProject>> = projectRepo.trashedProjects
 
     private val _activeProject = MutableStateFlow(
         SweaterProject(
@@ -206,11 +208,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteProject(project: SweaterProject) {
         viewModelScope.launch {
-            projectRepo.deleteProject(project.id)
+            projectRepo.moveToTrash(project.id)
             val list = projectRepo.projects.value
             if (_activeProject.value.id == project.id && list.isNotEmpty()) {
                 _activeProject.value = list.first()
             }
+            _projectFileMessage.value = "Проект «${project.name}» перемещён в корзину на 30 дней"
+        }
+    }
+
+    fun restoreProject(projectId: String) {
+        viewModelScope.launch {
+            val restored = projectRepo.restoreFromTrash(projectId)
+            if (restored != null) {
+                _activeProject.value = restored
+                _projectFileMessage.value = "Проект «${restored.name}» восстановлен"
+            }
+        }
+    }
+
+    fun permanentlyDeleteProject(projectId: String) {
+        viewModelScope.launch {
+            projectRepo.permanentlyDeleteFromTrash(projectId)
+            _projectFileMessage.value = "Проект удалён навсегда"
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            projectRepo.emptyTrash()
+            _projectFileMessage.value = "Корзина очищена"
         }
     }
 

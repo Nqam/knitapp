@@ -153,3 +153,9 @@ data class SweaterProject(
     val measurements: BodyMeasurements = BodyMeasurements(),
     val trackerRows: Map<String, Int> = emptyMap(),
 )
+
+@Serializable
+data class TrashedProject(
+    val project: SweaterProject,
+    val deletedAtMillis: Long,
+)

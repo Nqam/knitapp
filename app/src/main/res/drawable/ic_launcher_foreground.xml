@@ -1,18 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized sweater blueprint icon -->
+
+    <!-- Blueprint corner calibration brackets inside safe zone -->
     <path
-        android:fillColor="#FFF8F3"
-        android:pathData="M34,28 L44,28 C46,35 62,35 64,28 L74,28 L86,44 L78,52 L72,46 L72,78 L36,78 L36,46 L30,52 L22,44 Z" />
-    <!-- Knitting stitch V-lines inside sweater -->
+        android:strokeColor="#66B9F6CA"
+        android:strokeWidth="1.0"
+        android:strokeLineCap="round"
+        android:pathData="M24,29 L24,24 L29,24 M79,24 L84,24 L84,29 M24,79 L24,84 L29,84 M79,84 L84,84 L84,79" />
+
+    <!-- Crossed knitting needles behind sweater -->
     <path
-        android:strokeColor="#9B4D3A"
-        android:strokeWidth="2.5"
+        android:strokeColor="#C8E6C9"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M28,80 L78,28 M80,80 L30,28" />
+    <path
+        android:fillColor="#A5D6A7"
+        android:pathData="M27,81m-2.3,0a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+    <path
+        android:fillColor="#A5D6A7"
+        android:pathData="M81,81m-2.3,0a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+
+    <!-- Soft drop shadow under sweater -->
+    <path
+        android:fillColor="#3A061E11"
+        android:pathData="M43,31 C47,36 61,36 65,31 L73,33 L85,48 L77,55 L71,48 L71,79 L37,79 L37,48 L31,55 L23,48 L35,33 Z" />
+
+    <!-- Main contoured sweater body & sleeves in rich jade-emerald gradient -->
+    <path
+        android:strokeColor="#E8F8EE"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round"
+        android:pathData="M42,29 C46,35 62,35 66,29 L73,31 L85,46 L77,54 L70,46 L70,77 L38,77 L38,46 L31,54 L23,46 L35,31 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="29"
+                android:endX="54"
+                android:endY="77"
+                android:startColor="#55C280"
+                android:centerColor="#2E8B57"
+                android:endColor="#1B5E38" />
+        </aapt:attr>
+    </path>
+
+    <!-- Ribbed neckline collar -->
+    <path
+        android:fillColor="#E2F4E8"
+        android:strokeColor="#1B5E38"
+        android:strokeWidth="0.9"
+        android:pathData="M41,29 C45,36 63,36 67,29 L65,26.5 C61,32.5 47,32.5 43,26.5 Z" />
+
+    <!-- Ribbed sleeve cuffs -->
+    <path
+        android:fillColor="#E2F4E8"
+        android:pathData="M23,46 L26,43 L34,51 L31,54 Z" />
+    <path
+        android:fillColor="#E2F4E8"
+        android:pathData="M85,46 L82,43 L74,51 L77,54 Z" />
+
+    <!-- Ribbed bottom hem band -->
+    <path
+        android:fillColor="#E2F4E8"
+        android:pathData="M38,71.5 L70,71.5 L70,77 L38,77 Z" />
+    <path
+        android:strokeColor="#1B5E38"
+        android:strokeWidth="0.85"
+        android:pathData="M42,72 L42,77 M46,72 L46,77 M50,72 L50,77 M54,72 L54,77 M58,72 L58,77 M62,72 L62,77 M66,72 L66,77" />
+
+    <!-- Raglan / armhole construction seam lines -->
+    <path
+        android:strokeColor="#9BE0B3"
+        android:strokeWidth="1.0"
+        android:strokeLineCap="round"
+        android:pathData="M42,33 L38,46 M66,33 L70,46" />
+
+    <!-- Central knit cable & V-stitch diamond motif -->
+    <path
+        android:strokeColor="#E8F8EE"
+        android:strokeWidth="1.6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M46,48 L54,56 L62,48 M46,58 L54,66 L62,58" />
+        android:pathData="M49,40 L54,45 L59,40 M49,48 L54,53 L59,48 M49,56 L54,61 L59,56 M49,64 L54,69 L59,64" />
+    <path
+        android:strokeColor="#A5D6A7"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:pathData="M45,42 L45,67 M63,42 L63,67" />
 </vector>

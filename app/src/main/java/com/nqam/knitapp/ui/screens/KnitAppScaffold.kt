@@ -58,10 +58,10 @@ enum class AppTab(
     val titleRu: String,
     val icon: ImageVector,
 ) {
+    PROJECTS("Проекты", Icons.Default.Folder),
     DESIGNER("Конструктор", Icons.Default.DesignServices),
     BLUEPRINT("Чертеж", Icons.Default.Architecture),
     INSTRUCTIONS("Таблицы", Icons.AutoMirrored.Filled.MenuBook),
-    PROJECTS("Проекты", Icons.Default.Folder),
     SETTINGS("Настройки", Icons.Default.Settings),
 }
 
@@ -70,13 +70,14 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val pattern by viewModel.calculatedPattern.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val trashedProjects by viewModel.trashedProjects.collectAsStateWithLifecycle()
     val unitMode by viewModel.selectedDrawingUnit.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val showStartupUpdate by viewModel.showStartupUpdateDialog.collectAsStateWithLifecycle()
     val pdfState by viewModel.pdfState.collectAsStateWithLifecycle()
     val projectFileMessage by viewModel.projectFileMessage.collectAsStateWithLifecycle()
 
-    var currentTab by rememberSaveable { mutableStateOf(AppTab.DESIGNER) }
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.PROJECTS) }
     var projectPendingSave by remember { mutableStateOf<SweaterProject?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -302,6 +303,7 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                         AppTab.PROJECTS -> ProjectsScreen(
                             viewModel = viewModel,
                             projects = projects,
+                            trashedProjects = trashedProjects,
                             activeProjectId = pattern.project.id,
                             layoutInfo = layoutInfo,
                             onOpenProject = { currentTab = AppTab.DESIGNER },
