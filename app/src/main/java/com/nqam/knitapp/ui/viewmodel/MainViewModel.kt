@@ -13,6 +13,7 @@ import com.nqam.knitapp.data.ProjectRepository
 import com.nqam.knitapp.data.ReleaseInfo
 import com.nqam.knitapp.data.SettingsRepository
 import com.nqam.knitapp.data.UpdateCheckResult
+import com.nqam.knitapp.data.UpdateInstallBus
 import com.nqam.knitapp.domain.engine.PatternCalculator
 import com.nqam.knitapp.domain.engine.SizePresets
 import com.nqam.knitapp.domain.model.BodyMeasurements
@@ -96,6 +97,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _projectFileMessage = MutableStateFlow<String?>(null)
     val projectFileMessage: StateFlow<String?> = _projectFileMessage.asStateFlow()
+
+    val installStatusMessage: StateFlow<String?> = UpdateInstallBus.statusMessage
 
     init {
         viewModelScope.launch {
@@ -361,8 +364,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         if (!GitHubUpdateManager.canInstallPackages(ctx)) {
             GitHubUpdateManager.openInstallPermissionSettings(ctx)
-        } else {
-            GitHubUpdateManager.launchApkInstaller(ctx, file)
+            return
+        }
+        val compatError = GitHubUpdateManager.verifyApkCompatible(ctx, file)
+        if (compatError != null) {
+            _updateState.value = UpdateUiState.Error(compatError)
+            return
+        }
+        UpdateInstallBus.emit(null)
+        runCatching {
+            GitHubUpdateManager.installApkViaSession(ctx, file)
+        }.onFailure {
+            runCatching {
+                GitHubUpdateManager.launchApkInstaller(ctx, file)
+            }.onFailure { err ->
+                _updateState.value = UpdateUiState.Error(err.localizedMessage ?: "Ошибка запуска установщика APK")
+            }
         }
     }
 }

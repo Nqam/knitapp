@@ -136,8 +136,10 @@ object PatternCalculator {
             ConstructionType.SET_IN -> {
                 val maxShoulderAvailable = ((bodyWidthSts - neckWidthSts) / 2) - 3
                 val desiredShoulderSts = max(4, (m.shoulderWidthCm * pp).roundToInt())
-                shoulderStsPerSide = min(maxShoulderAvailable.coerceAtLeast(4), desiredShoulderSts)
-                armholeIndentStsPerSide = max(3, (bodyWidthSts - neckWidthSts - 2 * shoulderStsPerSide) / 2)
+                val clampedShoulder = min(maxShoulderAvailable.coerceAtLeast(4), desiredShoulderSts)
+                armholeIndentStsPerSide = max(2, (bodyWidthSts - neckWidthSts - 2 * clampedShoulder) / 2)
+                // Enforce exact conservation: 2*armholeIndent + 2*shoulder + neck == bodyWidthSts
+                shoulderStsPerSide = max(4, (bodyWidthSts - neckWidthSts - 2 * armholeIndentStsPerSide) / 2)
                 underarmBindOffSts = max(2, (armholeIndentStsPerSide * 0.42).roundToInt())
                 raglanTopBodySts = neckWidthSts + 2 * shoulderStsPerSide
                 formulas.add(
@@ -272,16 +274,21 @@ object PatternCalculator {
             )
         }
 
-        // Fit comparison for Set-in Sleeve: Armhole perimeter vs Sleeve Cap perimeter
+        // Fit comparison for Set-in Sleeve: exact polyline Armhole perimeter vs Sleeve Cap perimeter
         var armholePerimCm: Double? = null
         var capPerimCm: Double? = null
         if (construction == ConstructionType.SET_IN) {
-            armholePerimCm = computeSetInArmholePerimeterCm(
-                armholeIndentCm = armholeIndentStsPerSide / pp,
-                armholeDepthCm = m.armholeDepthCm,
+            val underarmCm = underarmBindOffSts / pp
+            val armholeIndentCm = armholeIndentStsPerSide / pp
+            val armholeOnlyCm = (bodyToArmholeRows + armholeRows) / pr - (bodyToArmholeRows / pr)
+            armholePerimCm = computeSetInArmholePolylineCm(
+                underarmCm = underarmCm,
+                armholeIndentCm = armholeIndentCm,
+                armholeDepthCm = armholeOnlyCm,
             ) * 2.0
-            capPerimCm = computeSleeveCapPerimeterCm(
+            capPerimCm = computeSleeveCapPolylineCm(
                 upperWidthCm = sleevePiece.maxWidthCm,
+                topWidthCm = sleevePiece.checkpoints.last().widthCm,
                 capHeightCm = m.sleeveCapHeightCm,
             )
             val easeDiff = capPerimCm - armholePerimCm
@@ -320,6 +327,20 @@ object PatternCalculator {
                             MeasurementField.SLEEVE_CAP_HEIGHT,
                             MeasurementField.ARMHOLE_DEPTH,
                         ),
+                    )
+                )
+            }
+        } else if (construction == ConstructionType.DROP_SHOULDER) {
+            val armholeSpanCm = m.armholeDepthCm * 2.0
+            val diff = sleevePiece.maxWidthCm - armholeSpanCm
+            if (kotlin.math.abs(diff) > 5.0) {
+                warnings.add(
+                    FitValidationWarning(
+                        severity = WarningSeverity.WARNING,
+                        title = "Несовпадение ширины рукава и проймы",
+                        message = "Ширина верха рукава (${f1(sleevePiece.maxWidthCm)} см) отличается от двойной глубины проймы (${f1(armholeSpanCm)} см) на ${f1(kotlin.math.abs(diff))} см.",
+                        recommendation = "Для спущенного плеча рекомендуется глубина проймы ≈ ${f1(sleevePiece.maxWidthCm / 2.0)} см или корректировка свободы рукава.",
+                        affectedFields = listOf(MeasurementField.UPPER_ARM_WIDTH, MeasurementField.ARMHOLE_DEPTH),
                     )
                 )
             }
@@ -599,10 +620,15 @@ object PatternCalculator {
         val shoulderOuterY = totalHeightCm - shoulderSlopeCm
 
         val contour = mutableListOf<Point2D>()
-        // Bottom-left -> hem -> side -> armhole -> shoulder -> neckline -> shoulder -> armhole -> side -> hem
+        // Bottom-left -> hem -> waist (if shaping) -> armhole -> shoulder -> neckline -> shoulder -> armhole -> waist -> hem
         contour.add(Point2D(cx - halfHem, 0.0))
         contour.add(Point2D(cx - halfHem, hemHeightCm))
         contour.add(Point2D(cx - halfBody, hemHeightCm))
+        if (m.useWaistShaping && construction != ConstructionType.DROP_SHOULDER) {
+            val waistHalfCm = (m.waistCircumferenceCm / 2.0) / 2.0
+            val waistY = (hemHeightCm + armholeStartCm) / 2.0
+            contour.add(Point2D(cx - waistHalfCm, waistY))
+        }
         contour.add(Point2D(cx - halfBody, armholeStartCm))
 
         when (construction) {
@@ -691,6 +717,11 @@ object PatternCalculator {
         }
 
         contour.add(Point2D(cx + halfBody, armholeStartCm))
+        if (m.useWaistShaping && construction != ConstructionType.DROP_SHOULDER) {
+            val waistHalfCm = (m.waistCircumferenceCm / 2.0) / 2.0
+            val waistY = (hemHeightCm + armholeStartCm) / 2.0
+            contour.add(Point2D(cx + waistHalfCm, waistY))
+        }
         contour.add(Point2D(cx + halfBody, hemHeightCm))
         contour.add(Point2D(cx + halfHem, hemHeightCm))
         contour.add(Point2D(cx + halfHem, 0.0))
@@ -827,19 +858,7 @@ object PatternCalculator {
                     labelCm = "${f1(shoulderCm)} см",
                     labelStitchesOrRows = "$shoulderStsPerSide п.",
                     orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                    offsetMm = 14f,
-                    prefix = "Плечо",
-                    field = MeasurementField.SHOULDER_WIDTH,
-                )
-            )
-            annotations.add(
-                DimensionAnnotation(
-                    start = Point2D(cx + halfNeck, totalHeightCm),
-                    end = Point2D(cx + topHalfWidth, totalHeightCm),
-                    labelCm = "${f1(shoulderCm)} см",
-                    labelStitchesOrRows = "$shoulderStsPerSide п.",
-                    orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                    offsetMm = 14f,
+                    offsetMm = 28f,
                     prefix = "Плечо",
                     field = MeasurementField.SHOULDER_WIDTH,
                 )
@@ -853,7 +872,7 @@ object PatternCalculator {
                     labelStitchesOrRows = "$totalShouldersSts п.",
                     labelNeedles = formatNeedleRange(totalShouldersSts),
                     orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                    offsetMm = 32f,
+                    offsetMm = 44f,
                     prefix = "Плечи",
                 )
             )
@@ -901,6 +920,11 @@ object PatternCalculator {
                 hemRibRows = hemRibRows,
                 hemWidthSts = hemWidthSts,
                 bodyWidthSts = bodyWidthSts,
+                waistSts = if (m.useWaistShaping && construction != ConstructionType.DROP_SHOULDER) {
+                    roundToEven((m.waistCircumferenceCm / 2.0) * pp, 20)
+                } else {
+                    bodyWidthSts
+                },
                 bodyToArmholeRows = bodyToArmholeRows,
                 armholeRows = armholeRows,
                 armholeIndentStsPerSide = armholeIndentStsPerSide,
@@ -1587,6 +1611,7 @@ object PatternCalculator {
         hemRibRows: Int,
         hemWidthSts: Int,
         bodyWidthSts: Int,
+        waistSts: Int,
         bodyToArmholeRows: Int,
         armholeRows: Int,
         armholeIndentStsPerSide: Int,
@@ -1597,12 +1622,24 @@ object PatternCalculator {
     ): Int {
         if (row <= hemRibRows) return hemWidthSts
         if (row <= bodyToArmholeRows) {
+            val baseSts = if (waistSts < bodyWidthSts) {
+                val midRow = (hemRibRows + bodyToArmholeRows) / 2
+                if (row <= midRow) {
+                    val t = (row - hemRibRows).toDouble() / max(1, midRow - hemRibRows)
+                    roundToEven(bodyWidthSts - (bodyWidthSts - waistSts) * t, waistSts)
+                } else {
+                    val t = (row - midRow).toDouble() / max(1, bodyToArmholeRows - midRow)
+                    roundToEven(waistSts + (bodyWidthSts - waistSts) * t, waistSts)
+                }
+            } else {
+                bodyWidthSts
+            }
             // If deep neckline starts below armhole, reflect neckline split
             return if (row >= neckStartRow) {
                 val neckProgress = ((row - neckStartRow).toDouble() / max(1, totalRows - neckStartRow)).coerceIn(0.0, 1.0)
-                max(8, (bodyWidthSts - neckWidthSts * neckProgress).roundToInt())
+                max(8, (baseSts - neckWidthSts * neckProgress).roundToInt())
             } else {
-                bodyWidthSts
+                baseSts
             }
         }
         val armProgress = ((row - bodyToArmholeRows).toDouble() / max(1, armholeRows)).coerceIn(0.0, 1.0)
@@ -1632,17 +1669,48 @@ object PatternCalculator {
         }
     }
 
-    private fun computeSetInArmholePerimeterCm(armholeIndentCm: Double, armholeDepthCm: Double): Double {
-        val curveH = armholeDepthCm * 0.45
-        val straightH = armholeDepthCm - curveH
-        val curveLen = hypot(armholeIndentCm, curveH) * 1.12
-        return curveLen + straightH
+    private fun computeSetInArmholePolylineCm(
+        underarmCm: Double,
+        armholeIndentCm: Double,
+        armholeDepthCm: Double,
+    ): Double {
+        val steps = 6
+        val curveHeight = armholeDepthCm * 0.45
+        var len = underarmCm
+        var prevX = underarmCm
+        var prevY = 0.0
+        for (i in 1..steps) {
+            val t = i.toDouble() / steps
+            val x = underarmCm + (armholeIndentCm - underarmCm) * sin(t * PI / 2.0)
+            val y = curveHeight * (1.0 - cos(t * PI / 2.0))
+            len += hypot(x - prevX, y - prevY)
+            prevX = x
+            prevY = y
+        }
+        len += (armholeDepthCm - curveHeight).coerceAtLeast(0.0)
+        return len
     }
 
-    private fun computeSleeveCapPerimeterCm(upperWidthCm: Double, capHeightCm: Double): Double {
-        val halfW = upperWidthCm * 0.39
-        val sideArc = hypot(halfW, capHeightCm) * 1.08
-        return 2.0 * sideArc + upperWidthCm * 0.22
+    private fun computeSleeveCapPolylineCm(
+        upperWidthCm: Double,
+        topWidthCm: Double,
+        capHeightCm: Double,
+    ): Double {
+        val halfUpper = upperWidthCm / 2.0
+        val halfTop = topWidthCm / 2.0
+        val steps = 8
+        var sideLen = 0.0
+        var prevX = 0.0
+        var prevY = 0.0
+        for (i in 1..steps) {
+            val t = i.toDouble() / steps
+            val x = (halfUpper - halfTop) * (0.5 - 0.5 * cos(t * PI))
+            val y = capHeightCm * t
+            sideLen += hypot(x - prevX, y - prevY)
+            prevX = x
+            prevY = y
+        }
+        return 2.0 * sideLen + topWidthCm
     }
 
     private fun sanitize(m: BodyMeasurements): BodyMeasurements = m.copy(

@@ -54,30 +54,24 @@ object PatternPdfGenerator {
             pageNum++
         }
 
-        // 2. Technical Schematics: Back & Front
-        val bodyPieces = pattern.pieces.filter { it.id == "back" || it.id == "front" }
-        if (bodyPieces.isNotEmpty()) {
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
-            drawSchematicsPage(
-                canvas = page.canvas,
-                title = "Технический чертеж: Спинка и Перед",
-                pieces = bodyPieces,
-                pattern = pattern,
-                pageNum = pageNum,
-            )
-            doc.finishPage(page)
-            pageNum++
-        }
+        // 2..N Technical Schematics: one full A4 page per piece with uniform physical scale
+        val mainPieces = pattern.pieces.filter { it.id != "collar" }
+        val areaTop = MARGIN + 48f
+        val areaBottom = PAGE_H - 40f
+        val availW = (PAGE_W - 2 * MARGIN) - 152f
+        val availH = (areaBottom - areaTop) - 130f
+        val maxMainW = mainPieces.maxOfOrNull { it.maxWidthCm }?.toFloat()?.coerceAtLeast(10f) ?: 50f
+        val maxMainH = mainPieces.maxOfOrNull { it.maxHeightCm }?.toFloat()?.coerceAtLeast(10f) ?: 60f
+        val uniformPxPerCm = kotlin.math.min(availW / maxMainW, availH / maxMainH)
 
-        // 3. Technical Schematics: Sleeve & Collar
-        val otherPieces = pattern.pieces.filter { it.id != "back" && it.id != "front" }
-        if (otherPieces.isNotEmpty()) {
+        for (piece in pattern.pieces) {
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
-            drawSchematicsPage(
+            val forcedScale = if (piece.id == "collar") null else uniformPxPerCm
+            drawSinglePiecePage(
                 canvas = page.canvas,
-                title = "Технический чертеж: Рукав и Воротник",
-                pieces = otherPieces,
+                piece = piece,
                 pattern = pattern,
+                forcedPxPerCm = forcedScale,
                 pageNum = pageNum,
             )
             doc.finishPage(page)
@@ -273,36 +267,36 @@ object PatternPdfGenerator {
         drawFooter(canvas, proj.name, pageNum)
     }
 
-    private fun drawSchematicsPage(
+    private fun drawSinglePiecePage(
         canvas: Canvas,
-        title: String,
-        pieces: List<PiecePattern>,
+        piece: PiecePattern,
         pattern: CalculatedPattern,
+        forcedPxPerCm: Float?,
         pageNum: Int,
     ) {
-        drawHeader(canvas, title, "Масштаб пропорционален физическим размерам (см) | ${pattern.project.name}")
-        val areaTop = MARGIN + 48f
-        val areaBottom = PAGE_H - 40f
-        val singleH = (areaBottom - areaTop) / pieces.size.coerceAtLeast(1)
-
-        pieces.forEachIndexed { idx, piece ->
-            val rect = RectF(
-                MARGIN,
-                areaTop + idx * singleH + 4f,
-                PAGE_W - MARGIN,
-                areaTop + (idx + 1) * singleH - 4f,
-            )
-            PatternDrawingRenderer.drawSinglePiece(
-                canvas = canvas,
-                bounds = rect,
-                piece = piece,
-                style = BlueprintStyle.PAPER,
-                unitMode = DrawingUnitMode.BOTH,
-                showGrid = true,
-                drawBackground = true,
-                textScale = 0.88f,
-            )
+        val qtyStr = if (piece.quantity > 1) " (×${piece.quantity})" else ""
+        val scaleNote = if (forcedPxPerCm != null) {
+            "Единый масштаб деталей: 1 см = ${f1(forcedPxPerCm.toDouble())} pt"
+        } else {
+            "Увеличенный масштаб детали"
         }
+        drawHeader(
+            canvas,
+            "Технический чертеж: ${piece.title}$qtyStr",
+            "$scaleNote  |  ${pattern.project.name}",
+        )
+        val rect = RectF(MARGIN, MARGIN + 48f, PAGE_W - MARGIN, PAGE_H - 40f)
+        PatternDrawingRenderer.drawSinglePiece(
+            canvas = canvas,
+            bounds = rect,
+            piece = piece,
+            style = BlueprintStyle.PAPER,
+            unitMode = DrawingUnitMode.BOTH,
+            showGrid = true,
+            forcedPxPerCm = forcedPxPerCm,
+            drawBackground = true,
+            textScale = 0.96f,
+        )
         drawFooter(canvas, pattern.project.name, pageNum)
     }
 

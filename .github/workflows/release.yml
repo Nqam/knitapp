@@ -36,7 +36,7 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Decode optional release keystore and build Release APK
+      - name: Decode release keystore and build signed Release APK (if secret configured)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -52,17 +52,17 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
-          fi
-          ./gradlew assembleRelease
-          TAG="${GITHUB_REF_NAME:-dev}"
-          if [ -n "$KEYSTORE_BASE64" ]; then
+            ./gradlew assembleRelease
+            TAG="${GITHUB_REF_NAME:-dev}"
             cp app/build/outputs/apk/release/app-release.apk "knitapp-${TAG}.apk"
+            echo "UPLOAD_RELEASE_APK=true" >> "$GITHUB_ENV"
           else
-            cp app/build/outputs/apk/release/app-release.apk "knitapp-${TAG}-ci.apk"
+            echo "KEYSTORE_BASE64 not configured; skipping unsigned CI release upload."
+            echo "UPLOAD_RELEASE_APK=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Upload APK to GitHub Release (when signed by CI)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Upload signed APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && env.UPLOAD_RELEASE_APK == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: knitapp-*.apk

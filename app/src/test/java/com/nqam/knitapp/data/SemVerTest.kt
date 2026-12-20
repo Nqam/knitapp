@@ -22,4 +22,16 @@ class SemVerTest {
         assertTrue(SemVer(2, 0, 0) > SemVer(1, 9, 9))
         assertEquals(0, SemVer(1, 0, 0).compareTo(SemVer(1, 0, 0)))
     }
+
+    @Test
+    fun `selectReleaseApkAsset ignores debug and ci artifacts`() {
+        val assets = listOf(
+            GitHubAssetDto(name = "knitapp-v1.0.4-ci.apk", browserDownloadUrl = "https://example.com/ci.apk"),
+            GitHubAssetDto(name = "app-debug.apk", browserDownloadUrl = "https://example.com/debug.apk"),
+            GitHubAssetDto(name = "knitapp-v1.0.4.apk", browserDownloadUrl = "https://example.com/release.apk"),
+        )
+        val chosen = GitHubUpdateManager.selectReleaseApkAsset(assets)
+        assertNotNull(chosen)
+        assertEquals("knitapp-v1.0.4.apk", chosen?.name)
+    }
 }

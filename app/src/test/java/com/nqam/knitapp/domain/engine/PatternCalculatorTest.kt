@@ -192,4 +192,71 @@ class PatternCalculatorTest {
         assertTrue(res.warnings.any { MeasurementField.BACK_NECK_DEPTH in it.affectedFields && it.recommendation.isNotBlank() })
         assertTrue(res.warnings.any { MeasurementField.WRIST_WIDTH in it.affectedFields && it.recommendation.isNotBlank() })
     }
+
+    @Test
+    fun `exact stitch conservation holds across all constructions and necklines`() {
+        val meas = SizePresets.measurementsFor(SizePreset.M)
+        for (c in ConstructionType.entries) {
+            for (n in NecklineType.entries) {
+                val res = PatternCalculator.calculate(
+                    SweaterProject(
+                        id = "cons-${c.name}-${n.name}",
+                        name = "Cons",
+                        construction = c,
+                        neckline = n,
+                        measurements = meas,
+                    )
+                )
+                val back = res.pieces.first { it.id == "back" }
+                val chestAnn = back.annotations.first { it.field == MeasurementField.CHEST_WIDTH }
+                val neckAnn = back.annotations.first { it.field == MeasurementField.NECK_WIDTH }
+                val chestSts = chestAnn.labelStitchesOrRows.removeSuffix(" п.").toInt()
+                val neckSts = neckAnn.labelStitchesOrRows.removeSuffix(" п.").toInt()
+                if (c != ConstructionType.RAGLAN) {
+                    val shoulderAnn = back.annotations.first { it.field == MeasurementField.SHOULDER_WIDTH }
+                    val shouldersTotalAnn = back.annotations.first { it.prefix == "Плечи" }
+                    val shoulderSts = shoulderAnn.labelStitchesOrRows.removeSuffix(" п.").toInt()
+                    val shouldersTotalSts = shouldersTotalAnn.labelStitchesOrRows.removeSuffix(" п.").toInt()
+                    assertEquals("Total shoulders != 2*shoulder + neck for $c/$n", neckSts + 2 * shoulderSts, shouldersTotalSts)
+                    if (c == ConstructionType.DROP_SHOULDER) {
+                        assertEquals("Drop-shoulder width conservation failed", chestSts, shouldersTotalSts)
+                    } else {
+                        assertTrue("Set-in shoulders must leave positive armhole indent", shouldersTotalSts < chestSts)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `waist shaping updates contour and drop-shoulder checks armhole width match`() {
+        val waistMeas = SizePresets.measurementsFor(SizePreset.M).copy(
+            useWaistShaping = true,
+            waistCircumferenceCm = 76.0,
+        )
+        val setInRes = PatternCalculator.calculate(
+            SweaterProject(
+                id = "setin-waist",
+                name = "SetIn Waist",
+                construction = ConstructionType.SET_IN,
+                measurements = waistMeas,
+            )
+        )
+        val back = setInRes.pieces.first { it.id == "back" }
+        assertTrue(back.annotations.any { it.field == MeasurementField.WAIST_WIDTH })
+
+        val dropMeas = SizePresets.measurementsFor(SizePreset.M).copy(
+            armholeDepthCm = 14.0,
+            sleeveEaseCm = 10.0,
+        )
+        val dropRes = PatternCalculator.calculate(
+            SweaterProject(
+                id = "drop-arm",
+                name = "Drop Arm",
+                construction = ConstructionType.DROP_SHOULDER,
+                measurements = dropMeas,
+            )
+        )
+        assertTrue(dropRes.warnings.any { MeasurementField.UPPER_ARM_WIDTH in it.affectedFields && MeasurementField.ARMHOLE_DEPTH in it.affectedFields })
+    }
 }

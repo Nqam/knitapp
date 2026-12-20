@@ -33,10 +33,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nqam.knitapp.BuildConfig
 import com.nqam.knitapp.data.AppFontFamily
 import com.nqam.knitapp.data.AppSettings
@@ -283,6 +285,7 @@ private fun UpdatesCard(
     settings: AppSettings,
     updateState: UpdateUiState,
 ) {
+    val installMsg by viewModel.installStatusMessage.collectAsStateWithLifecycle()
     val lastCheckText = if (settings.lastUpdateCheckMillis > 0L) {
         SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(settings.lastUpdateCheckMillis))
     } else {
@@ -383,10 +386,15 @@ private fun UpdatesCard(
                 }
                 is UpdateUiState.ReadyToInstall -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("APK загружен и готов к установке.")
+                        Text("APK загружен и проверен.")
                         Button(onClick = { viewModel.installDownloadedApk(updateState.apkFile) }) {
                             Text("Установить ${updateState.release.tagName}")
                         }
+                        Text(
+                            text = "Подсказка: если Google Play Защита покажет запрос при установке не из Google Play, нажмите «Подробнее» → «Всё равно установить».",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 is UpdateUiState.Error -> {
@@ -396,6 +404,13 @@ private fun UpdatesCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+            }
+            if (!installMsg.isNullOrBlank()) {
+                Text(
+                    text = installMsg!!,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }

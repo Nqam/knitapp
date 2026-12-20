@@ -1,7 +1,10 @@
 package com.nqam.knitapp.data
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,9 +19,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class SemVer(
     val major: Int,
@@ -122,7 +127,7 @@ object GitHubUpdateManager {
                 ?: return@withContext UpdateCheckResult.Error("Некорректный формат версии: ${dto.tagName}")
 
             if (remoteVer > currentSemVer) {
-                val apkAsset = dto.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+                val apkAsset = selectReleaseApkAsset(dto.assets)
                 UpdateCheckResult.UpdateAvailable(
                     ReleaseInfo(
                         tagName = dto.tagName,
@@ -222,6 +227,89 @@ object GitHubUpdateManager {
                 Uri.parse("package:${context.packageName}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
+        }
+    }
+
+    fun selectReleaseApkAsset(assets: List<GitHubAssetDto>): GitHubAssetDto? {
+        val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        return apks.firstOrNull {
+            !it.name.contains("-ci", ignoreCase = true) && !it.name.contains("debug", ignoreCase = true)
+        } ?: apks.firstOrNull()
+    }
+
+    fun verifyApkCompatible(context: Context, apkFile: File): String? {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            } ?: return "Не удалось прочитать APK-файл обновления."
+
+            if (archiveInfo.packageName != context.packageName) {
+                return "Несовпадение идентификатора пакета (${archiveInfo.packageName})."
+            }
+
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, flags)
+            }
+
+            val archiveHashes = extractCertSha256(archiveInfo)
+            val installedHashes = extractCertSha256(installedInfo)
+            if (archiveHashes.isNotEmpty() && installedHashes.isNotEmpty() && archiveHashes.intersect(installedHashes).isEmpty()) {
+                return "Подпись APK не совпадает с установленной версией (возможно, установлена тестовая debug-сборка). Удалите текущее приложение один раз и установите релиз заново."
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun extractCertSha256(pkgInfo: android.content.pm.PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.apkContentsSigners ?: pkgInfo.signingInfo?.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    fun installApkViaSession(context: Context, apkFile: File) {
+        val packageInstaller = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setSize(apkFile.length())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val sessionId = packageInstaller.createSession(params)
+        packageInstaller.openSession(sessionId).use { session ->
+            session.openWrite("knitapp_update.apk", 0, apkFile.length()).use { out ->
+                FileInputStream(apkFile).use { input ->
+                    input.copyTo(out)
+                }
+                session.fsync(out)
+            }
+            val intent = Intent(context, UpdateInstallReceiver::class.java)
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getBroadcast(context, sessionId, intent, piFlags)
+            session.commit(pendingIntent.intentSender)
         }
     }
 

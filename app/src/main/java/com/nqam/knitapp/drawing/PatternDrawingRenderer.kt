@@ -211,29 +211,29 @@ object PatternDrawingRenderer {
             }
         }
 
-        // Piece title & quick spec
+        // Piece title & quick spec scaled proportionally
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.titleText
-            textSize = 15f * textScale
+            textSize = 14f * effectiveScale
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.subtitleText
-            textSize = 11f * textScale
+            textSize = 10f * effectiveScale
             textAlign = Paint.Align.CENTER
         }
         val qtyStr = if (piece.quantity > 1) " (×${piece.quantity})" else ""
         canvas.drawText(
             "${piece.title}$qtyStr",
             bounds.centerX(),
-            bounds.top + 22f * textScale,
+            bounds.top + 18f * effectiveScale,
             titlePaint,
         )
         canvas.drawText(
             "Набор: ${piece.castOnStitches} п. | Всего: ${piece.totalRows} р. | ${piece.castOnNeedles}",
             bounds.centerX(),
-            bounds.top + 37f * textScale,
+            bounds.top + 32f * effectiveScale,
             subtitlePaint,
         )
 
@@ -319,6 +319,8 @@ object PatternDrawingRenderer {
             this.style = Paint.Style.FILL
         }
 
+        val placedPillRects = mutableListOf<RectF>()
+
         for (ann in piece.annotations) {
             val isHighlighted = highlightedField != null && ann.field == highlightedField
             val lineP = if (isHighlighted) activeDimLinePaint else dimLinePaint
@@ -330,6 +332,7 @@ object PatternDrawingRenderer {
             val x2 = toScreenX(ann.end.xCm)
             val y2 = toScreenY(ann.end.yCm)
             val off = ann.offsetMm * effectiveScale
+            val pillW = txtP.measureText(label) + 14f
 
             when (ann.orientation) {
                 AnnotationOrientation.HORIZONTAL_BOTTOM -> {
@@ -338,7 +341,10 @@ object PatternDrawingRenderer {
                     canvas.drawLine(x2, y2, x2, ly + 4f, lineP)
                     canvas.drawLine(x1, ly, x2, ly, lineP)
                     drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP)
+                    drawNonOverlappingPill(
+                        canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP,
+                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    )
                 }
                 AnnotationOrientation.HORIZONTAL_TOP -> {
                     val ly = min(y1, y2) - off
@@ -346,39 +352,81 @@ object PatternDrawingRenderer {
                     canvas.drawLine(x2, y2, x2, ly - 4f, lineP)
                     canvas.drawLine(x1, ly, x2, ly, lineP)
                     drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP)
+                    drawNonOverlappingPill(
+                        canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP,
+                        nudgeDx = 0f, nudgeDy = -14f * effectiveScale, placed = placedPillRects,
+                    )
                 }
                 AnnotationOrientation.VERTICAL_LEFT -> {
                     val lx = min(x1, x2) - off
+                    val segLen = kotlin.math.abs(y2 - y1)
                     canvas.drawLine(x1, y1, lx - 4f, y1, lineP)
                     canvas.drawLine(x2, y2, lx - 4f, y2, lineP)
                     canvas.drawLine(lx, y1, lx, y2, lineP)
                     drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
-                    canvas.save()
-                    canvas.rotate(-90f, lx, (y1 + y2) / 2f)
-                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, txtP, bgP, lineP)
-                    canvas.restore()
+                    val midY = (y1 + y2) / 2f
+                    if (segLen < pillW + 8f) {
+                        // Short vertical segment -> horizontal leader outward to the left
+                        val leaderEnd = lx - 10f * effectiveScale
+                        canvas.drawLine(lx, midY, leaderEnd, midY, lineP)
+                        drawNonOverlappingPill(
+                            canvas, leaderEnd - pillW / 2f, midY, label, txtP, bgP, lineP,
+                            nudgeDx = 0f, nudgeDy = 13f * effectiveScale, placed = placedPillRects,
+                        )
+                    } else {
+                        drawNonOverlappingRotatedPill(
+                            canvas, lx, midY, label, txtP, bgP, lineP,
+                            nudgeDx = -14f * effectiveScale, placed = placedPillRects,
+                        )
+                    }
                 }
                 AnnotationOrientation.VERTICAL_RIGHT -> {
                     val lx = max(x1, x2) + off
+                    val segLen = kotlin.math.abs(y2 - y1)
                     canvas.drawLine(x1, y1, lx + 4f, y1, lineP)
                     canvas.drawLine(x2, y2, lx + 4f, y2, lineP)
                     canvas.drawLine(lx, y1, lx, y2, lineP)
                     drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
-                    canvas.save()
-                    canvas.rotate(-90f, lx, (y1 + y2) / 2f)
-                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, txtP, bgP, lineP)
-                    canvas.restore()
+                    val midY = (y1 + y2) / 2f
+                    if (segLen < pillW + 8f) {
+                        // Short vertical segment -> horizontal leader outward to the right
+                        val leaderEnd = lx + 10f * effectiveScale
+                        canvas.drawLine(lx, midY, leaderEnd, midY, lineP)
+                        drawNonOverlappingPill(
+                            canvas, leaderEnd + pillW / 2f, midY, label, txtP, bgP, lineP,
+                            nudgeDx = 0f, nudgeDy = -13f * effectiveScale, placed = placedPillRects,
+                        )
+                    } else {
+                        drawNonOverlappingRotatedPill(
+                            canvas, lx, midY, label, txtP, bgP, lineP,
+                            nudgeDx = 14f * effectiveScale, placed = placedPillRects,
+                        )
+                    }
                 }
                 AnnotationOrientation.INTERNAL_HORIZONTAL -> {
                     canvas.drawLine(x1, y1, x2, y2, lineP)
                     drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP)
+                    drawNonOverlappingPill(
+                        canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP,
+                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    )
                 }
                 AnnotationOrientation.INTERNAL_VERTICAL -> {
                     canvas.drawLine(x1, y1, x2, y2, lineP)
                     drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP)
+                    val segLen = kotlin.math.abs(y2 - y1)
+                    val targetY = if (segLen < 28f * effectiveScale) {
+                        max(y1, y2) + 14f * effectiveScale
+                    } else {
+                        (y1 + y2) / 2f
+                    }
+                    if (segLen < 28f * effectiveScale) {
+                        canvas.drawLine((x1 + x2) / 2f, max(y1, y2), (x1 + x2) / 2f, targetY - 6f, lineP)
+                    }
+                    drawNonOverlappingPill(
+                        canvas, (x1 + x2) / 2f, targetY, label, txtP, bgP, lineP,
+                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    )
                 }
             }
         }
@@ -511,6 +559,100 @@ object PatternDrawingRenderer {
             DrawingUnitMode.MACHINE_NEEDLES -> ann.labelNeedles ?: ann.labelStitchesOrRows
         }
         return if (ann.prefix.isNotBlank()) "${ann.prefix} $core" else core
+    }
+
+    private fun drawNonOverlappingPill(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        text: String,
+        textPaint: Paint,
+        bgPaint: Paint,
+        borderPaint: Paint,
+        nudgeDx: Float,
+        nudgeDy: Float,
+        placed: MutableList<RectF>,
+    ) {
+        val textW = textPaint.measureText(text)
+        val fm = textPaint.fontMetrics
+        val textH = fm.descent - fm.ascent
+        val padH = 5f
+        val padV = 2.5f
+        var curX = cx
+        var curY = cy
+        var rect = RectF(
+            curX - textW / 2f - padH,
+            curY - textH / 2f - padV,
+            curX + textW / 2f + padH,
+            curY + textH / 2f + padV,
+        )
+        for (attempt in 0 until 6) {
+            if (placed.none { RectF.intersects(it, rect) }) break
+            curX += nudgeDx
+            curY += nudgeDy
+            rect = RectF(
+                curX - textW / 2f - padH,
+                curY - textH / 2f - padV,
+                curX + textW / 2f + padH,
+                curY + textH / 2f + padV,
+            )
+        }
+        placed.add(rect)
+        canvas.drawRoundRect(rect, 4f, 4f, bgPaint)
+        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        canvas.drawRoundRect(rect, 4f, 4f, strokeOnly)
+        val baseline = curY - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(text, curX, baseline, textPaint)
+    }
+
+    private fun drawNonOverlappingRotatedPill(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        text: String,
+        textPaint: Paint,
+        bgPaint: Paint,
+        borderPaint: Paint,
+        nudgeDx: Float,
+        placed: MutableList<RectF>,
+    ) {
+        val textW = textPaint.measureText(text)
+        val fm = textPaint.fontMetrics
+        val textH = fm.descent - fm.ascent
+        val padH = 5f
+        val padV = 2.5f
+        var curX = cx
+        var rect = RectF(
+            curX - textH / 2f - padV,
+            cy - textW / 2f - padH,
+            curX + textH / 2f + padV,
+            cy + textW / 2f + padH,
+        )
+        for (attempt in 0 until 4) {
+            if (placed.none { RectF.intersects(it, rect) }) break
+            curX += nudgeDx
+            rect = RectF(
+                curX - textH / 2f - padV,
+                cy - textW / 2f - padH,
+                curX + textH / 2f + padV,
+                cy + textW / 2f + padH,
+            )
+        }
+        placed.add(rect)
+        canvas.save()
+        canvas.rotate(-90f, curX, cy)
+        val localRect = RectF(
+            curX - textW / 2f - padH,
+            cy - textH / 2f - padV,
+            curX + textW / 2f + padH,
+            cy + textH / 2f + padV,
+        )
+        canvas.drawRoundRect(localRect, 4f, 4f, bgPaint)
+        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        canvas.drawRoundRect(localRect, 4f, 4f, strokeOnly)
+        val baseline = cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(text, curX, baseline, textPaint)
+        canvas.restore()
     }
 
     private fun drawDimensionPill(
