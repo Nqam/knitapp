@@ -163,10 +163,10 @@ object PatternDrawingRenderer {
             canvas.drawRect(bounds, Paint().apply { color = colors.background })
         }
 
-        val effectiveScale = (min(bounds.width(), bounds.height()) / 380f).coerceIn(0.65f, 1.35f) * textScale
-        val padX = 56f * effectiveScale
-        val padTop = 54f * effectiveScale
-        val padBottom = 48f * effectiveScale
+        val effectiveScale = (min(bounds.width(), bounds.height()) / 380f).coerceIn(0.62f, 1.32f) * textScale
+        val padX = 76f * effectiveScale
+        val padTop = 74f * effectiveScale
+        val padBottom = 56f * effectiveScale
         val availW = (bounds.width() - 2f * padX).coerceAtLeast(40f)
         val availH = (bounds.height() - padTop - padBottom).coerceAtLeast(40f)
 
@@ -289,14 +289,24 @@ object PatternDrawingRenderer {
             )
         }
 
-        // Dimension annotations
+        // Dimension annotations (ГОСТ/ЕСКД arrows + multi-tier chains)
         val dimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.dimensionLine
-            strokeWidth = 1.4f * textScale
+            strokeWidth = 1.25f * effectiveScale
+        }
+        val activeDimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FF5722")
+            strokeWidth = 2.0f * effectiveScale
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.labelText
-            textSize = 10.5f * textScale
+            textSize = 9.2f * effectiveScale
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val activeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 9.5f * effectiveScale
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -304,49 +314,71 @@ object PatternDrawingRenderer {
             color = colors.labelBg
             this.style = Paint.Style.FILL
         }
+        val activeLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FF5722")
+            this.style = Paint.Style.FILL
+        }
 
         for (ann in piece.annotations) {
+            val isHighlighted = highlightedField != null && ann.field == highlightedField
+            val lineP = if (isHighlighted) activeDimLinePaint else dimLinePaint
+            val txtP = if (isHighlighted) activeLabelPaint else labelPaint
+            val bgP = if (isHighlighted) activeLabelBgPaint else labelBgPaint
             val label = formatAnnotationLabel(ann, unitMode)
             val x1 = toScreenX(ann.start.xCm)
             val y1 = toScreenY(ann.start.yCm)
             val x2 = toScreenX(ann.end.xCm)
             val y2 = toScreenY(ann.end.yCm)
-            val off = ann.offsetMm * textScale
+            val off = ann.offsetMm * effectiveScale
 
             when (ann.orientation) {
                 AnnotationOrientation.HORIZONTAL_BOTTOM -> {
                     val ly = max(y1, y2) + off
-                    canvas.drawLine(x1, y1, x1, ly + 4f, dimLinePaint)
-                    canvas.drawLine(x2, y2, x2, ly + 4f, dimLinePaint)
-                    canvas.drawLine(x1, ly, x2, ly, dimLinePaint)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, labelPaint, labelBgPaint, dimLinePaint)
+                    canvas.drawLine(x1, y1, x1, ly + 4f, lineP)
+                    canvas.drawLine(x2, y2, x2, ly + 4f, lineP)
+                    canvas.drawLine(x1, ly, x2, ly, lineP)
+                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP)
                 }
                 AnnotationOrientation.HORIZONTAL_TOP -> {
                     val ly = min(y1, y2) - off
-                    canvas.drawLine(x1, y1, x1, ly - 4f, dimLinePaint)
-                    canvas.drawLine(x2, y2, x2, ly - 4f, dimLinePaint)
-                    canvas.drawLine(x1, ly, x2, ly, dimLinePaint)
-                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, labelPaint, labelBgPaint, dimLinePaint)
+                    canvas.drawLine(x1, y1, x1, ly - 4f, lineP)
+                    canvas.drawLine(x2, y2, x2, ly - 4f, lineP)
+                    canvas.drawLine(x1, ly, x2, ly, lineP)
+                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP)
                 }
                 AnnotationOrientation.VERTICAL_LEFT -> {
                     val lx = min(x1, x2) - off
-                    canvas.drawLine(x1, y1, lx - 4f, y1, dimLinePaint)
-                    canvas.drawLine(x2, y2, lx - 4f, y2, dimLinePaint)
-                    canvas.drawLine(lx, y1, lx, y2, dimLinePaint)
+                    canvas.drawLine(x1, y1, lx - 4f, y1, lineP)
+                    canvas.drawLine(x2, y2, lx - 4f, y2, lineP)
+                    canvas.drawLine(lx, y1, lx, y2, lineP)
+                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
                     canvas.save()
                     canvas.rotate(-90f, lx, (y1 + y2) / 2f)
-                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, labelPaint, labelBgPaint, dimLinePaint)
+                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, txtP, bgP, lineP)
                     canvas.restore()
                 }
                 AnnotationOrientation.VERTICAL_RIGHT -> {
                     val lx = max(x1, x2) + off
-                    canvas.drawLine(x1, y1, lx + 4f, y1, dimLinePaint)
-                    canvas.drawLine(x2, y2, lx + 4f, y2, dimLinePaint)
-                    canvas.drawLine(lx, y1, lx, y2, dimLinePaint)
+                    canvas.drawLine(x1, y1, lx + 4f, y1, lineP)
+                    canvas.drawLine(x2, y2, lx + 4f, y2, lineP)
+                    canvas.drawLine(lx, y1, lx, y2, lineP)
+                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
                     canvas.save()
                     canvas.rotate(-90f, lx, (y1 + y2) / 2f)
-                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, labelPaint, labelBgPaint, dimLinePaint)
+                    drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, txtP, bgP, lineP)
                     canvas.restore()
+                }
+                AnnotationOrientation.INTERNAL_HORIZONTAL -> {
+                    canvas.drawLine(x1, y1, x2, y2, lineP)
+                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP)
+                }
+                AnnotationOrientation.INTERNAL_VERTICAL -> {
+                    canvas.drawLine(x1, y1, x2, y2, lineP)
+                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
+                    drawDimensionPill(canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP)
                 }
             }
         }
@@ -443,13 +475,42 @@ object PatternDrawingRenderer {
         }
     }
 
+    private fun drawArrowHeads(
+        canvas: Canvas,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        paint: Paint,
+        size: Float,
+    ) {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val len = kotlin.math.hypot(dx, dy)
+        if (len < size * 2.2f) return
+        val ux = dx / len
+        val uy = dy / len
+        val px = -uy
+        val py = ux
+        val wing = size * 0.45f
+
+        // Start arrowhead pointing toward (x1, y1)
+        canvas.drawLine(x1, y1, x1 + ux * size + px * wing, y1 + uy * size + py * wing, paint)
+        canvas.drawLine(x1, y1, x1 + ux * size - px * wing, y1 + uy * size - py * wing, paint)
+
+        // End arrowhead pointing toward (x2, y2)
+        canvas.drawLine(x2, y2, x2 - ux * size + px * wing, y2 - uy * size + py * wing, paint)
+        canvas.drawLine(x2, y2, x2 - ux * size - px * wing, y2 - uy * size - py * wing, paint)
+    }
+
     private fun formatAnnotationLabel(ann: DimensionAnnotation, mode: DrawingUnitMode): String {
-        return when (mode) {
+        val core = when (mode) {
             DrawingUnitMode.CM -> ann.labelCm
             DrawingUnitMode.STITCHES_ROWS -> ann.labelStitchesOrRows
             DrawingUnitMode.BOTH -> "${ann.labelCm} | ${ann.labelStitchesOrRows}"
             DrawingUnitMode.MACHINE_NEEDLES -> ann.labelNeedles ?: ann.labelStitchesOrRows
         }
+        return if (ann.prefix.isNotBlank()) "${ann.prefix} $core" else core
     }
 
     private fun drawDimensionPill(

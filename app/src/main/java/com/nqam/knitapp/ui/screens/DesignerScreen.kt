@@ -65,6 +65,7 @@ import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
+import com.nqam.knitapp.domain.model.WarningSeverity
 import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.adaptive.LayoutClass
 import com.nqam.knitapp.ui.components.AbbreviationsFootnoteCard
@@ -113,6 +114,19 @@ fun DesignerScreen(
         }
     }
 
+    val fieldWarnings: Map<MeasurementField, WarningSeverity> = remember(pattern.warnings) {
+        val map = mutableMapOf<MeasurementField, WarningSeverity>()
+        for (w in pattern.warnings) {
+            for (f in w.affectedFields) {
+                val existing = map[f]
+                if (existing == null || w.severity.ordinal > existing.ordinal) {
+                    map[f] = w.severity
+                }
+            }
+        }
+        map
+    }
+
     when (layoutInfo.layoutClass) {
         LayoutClass.TABLET_LANDSCAPE -> {
             val leftWidth = (layoutInfo.widthDp * 0.39f).coerceIn(360.dp, 470.dp)
@@ -126,6 +140,7 @@ fun DesignerScreen(
                     onSaveProjectFile = onSaveProjectFile,
                     onOpenProjectFile = onOpenProjectFile,
                     onFieldFocus = onFieldFocus,
+                    fieldWarnings = fieldWarnings,
                     modifier = Modifier
                         .width(leftWidth)
                         .fillMaxHeight(),
@@ -136,6 +151,7 @@ fun DesignerScreen(
                     settings = settings,
                     unitMode = unitMode,
                     highlightedField = focusedField,
+                    onHighlightField = { focusedField = it },
                     onUnitChange = viewModel::setDrawingUnit,
                     onExportPdf = onExportPdf,
                     onOpenFullBlueprint = onOpenFullBlueprint,
@@ -163,6 +179,7 @@ fun DesignerScreen(
                         settings = settings,
                         unitMode = unitMode,
                         highlightedField = focusedField,
+                        onHighlightField = { focusedField = it },
                         onUnitChange = viewModel::setDrawingUnit,
                         onExportPdf = onExportPdf,
                         onOpenFullBlueprint = onOpenFullBlueprint,
@@ -210,6 +227,7 @@ fun DesignerScreen(
                     onSaveProjectFile = onSaveProjectFile,
                     onOpenProjectFile = onOpenProjectFile,
                     onFieldFocus = onFieldFocus,
+                    fieldWarnings = fieldWarnings,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -250,6 +268,7 @@ fun DesignerScreen(
                         onSaveProjectFile = onSaveProjectFile,
                         onOpenProjectFile = onOpenProjectFile,
                         onFieldFocus = onFieldFocus,
+                        fieldWarnings = fieldWarnings,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -260,6 +279,7 @@ fun DesignerScreen(
                         settings = settings,
                         unitMode = unitMode,
                         highlightedField = focusedField,
+                        onHighlightField = { focusedField = it },
                         onUnitChange = viewModel::setDrawingUnit,
                         onExportPdf = onExportPdf,
                         onOpenFullBlueprint = onOpenFullBlueprint,
@@ -283,6 +303,7 @@ private fun DesignerInputPanel(
     onSaveProjectFile: () -> Unit,
     onOpenProjectFile: () -> Unit,
     onFieldFocus: (MeasurementField, Boolean) -> Unit,
+    fieldWarnings: Map<MeasurementField, WarningSeverity>,
     modifier: Modifier = Modifier,
 ) {
     val proj = pattern.project
@@ -451,6 +472,7 @@ private fun DesignerInputPanel(
                     suffix = "п.",
                     decimals = 2,
                     onValueChange = { viewModel.updateGauge(g.copy(stitchesPerCm = it)) },
+                    warningSeverity = fieldWarnings[MeasurementField.GAUGE],
                     onFocusChange = { onFieldFocus(MeasurementField.GAUGE, it) },
                     modifier = Modifier.weight(1f),
                 )
@@ -460,6 +482,7 @@ private fun DesignerInputPanel(
                     suffix = "р.",
                     decimals = 2,
                     onValueChange = { viewModel.updateGauge(g.copy(rowsPerCm = it)) },
+                    warningSeverity = fieldWarnings[MeasurementField.GAUGE],
                     onFocusChange = { onFieldFocus(MeasurementField.GAUGE, it) },
                     modifier = Modifier.weight(1f),
                 )
@@ -475,27 +498,27 @@ private fun DesignerInputPanel(
             SectionTitle("Мерки корпуса (см)")
             if (columns >= 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Обхват груди (Ог)", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
-                    DecimalInputField("Свобода (Пр_об)", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true, onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
-                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.HEM_WIDTH, it) })
+                    DecimalInputField("Обхват груди (Ог)", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.CHEST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
+                    DecimalInputField("Свобода (Пр_об)", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true, warningSeverity = fieldWarnings[MeasurementField.CHEST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
+                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.HEM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.HEM_WIDTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.TOTAL_LENGTH, it) })
-                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.HEM_RIB_HEIGHT, it) })
-                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.ARMHOLE_DEPTH, it) })
+                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.TOTAL_LENGTH], onFocusChange = { onFieldFocus(MeasurementField.TOTAL_LENGTH, it) })
+                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.HEM_RIB_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.HEM_RIB_HEIGHT, it) })
+                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.ARMHOLE_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.ARMHOLE_DEPTH, it) })
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Обхват груди (Ог)", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
-                    DecimalInputField("Свобода (Пр_об)", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true, onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
+                    DecimalInputField("Обхват груди (Ог)", m.chestCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(chestCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.CHEST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
+                    DecimalInputField("Свобода (Пр_об)", m.easeCm, "см", { viewModel.updateMeasurements(m.copy(easeCm = it)) }, Modifier.weight(1f), allowNegative = true, warningSeverity = fieldWarnings[MeasurementField.CHEST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.CHEST_WIDTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.HEM_WIDTH, it) })
-                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.TOTAL_LENGTH, it) })
+                    DecimalInputField("Обхват низа", m.hemCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(hemCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.HEM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.HEM_WIDTH, it) })
+                    DecimalInputField("Длина изделия", m.totalLengthCm, "см", { viewModel.updateMeasurements(m.copy(totalLengthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.TOTAL_LENGTH], onFocusChange = { onFieldFocus(MeasurementField.TOTAL_LENGTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.HEM_RIB_HEIGHT, it) })
-                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.ARMHOLE_DEPTH, it) })
+                    DecimalInputField("Резинка низа", m.hemRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(hemRibHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.HEM_RIB_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.HEM_RIB_HEIGHT, it) })
+                    DecimalInputField("Глубина проймы", m.armholeDepthCm, "см", { viewModel.updateMeasurements(m.copy(armholeDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.ARMHOLE_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.ARMHOLE_DEPTH, it) })
                 }
             }
 
@@ -511,38 +534,38 @@ private fun DesignerInputPanel(
                 )
             }
             if (m.useWaistShaping) {
-                DecimalInputField("Обхват талии", m.waistCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(waistCircumferenceCm = it)) }, Modifier.fillMaxWidth(), onFocusChange = { onFieldFocus(MeasurementField.WAIST_WIDTH, it) })
+                DecimalInputField("Обхват талии", m.waistCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(waistCircumferenceCm = it)) }, Modifier.fillMaxWidth(), warningSeverity = fieldWarnings[MeasurementField.WAIST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.WAIST_WIDTH, it) })
             }
 
             SectionTitle("Плечо и горловина (см)")
             if (columns >= 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_WIDTH, it) })
-                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_SLOPE, it) })
-                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.NECK_WIDTH, it) })
+                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SHOULDER_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_WIDTH, it) })
+                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SHOULDER_SLOPE], onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_SLOPE, it) })
+                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.NECK_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.NECK_WIDTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.FRONT_NECK_DEPTH, it) })
-                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.BACK_NECK_DEPTH, it) })
+                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.FRONT_NECK_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.FRONT_NECK_DEPTH, it) })
+                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.BACK_NECK_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.BACK_NECK_DEPTH, it) })
                     if (proj.neckline == NecklineType.TURTLENECK) {
-                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.COLLAR_HEIGHT, it) })
+                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.COLLAR_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.COLLAR_HEIGHT, it) })
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_WIDTH, it) })
-                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_SLOPE, it) })
+                    DecimalInputField("Ширина плеча", m.shoulderWidthCm, "см", { viewModel.updateMeasurements(m.copy(shoulderWidthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SHOULDER_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_WIDTH, it) })
+                    DecimalInputField("Скос плеча", m.shoulderSlopeCm, "см", { viewModel.updateMeasurements(m.copy(shoulderSlopeCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SHOULDER_SLOPE], onFocusChange = { onFieldFocus(MeasurementField.SHOULDER_SLOPE, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.NECK_WIDTH, it) })
-                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.FRONT_NECK_DEPTH, it) })
+                    DecimalInputField("Ширина горл.", m.neckWidthCm, "см", { viewModel.updateMeasurements(m.copy(neckWidthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.NECK_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.NECK_WIDTH, it) })
+                    DecimalInputField("Глубина переда", m.frontNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(frontNeckDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.FRONT_NECK_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.FRONT_NECK_DEPTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.BACK_NECK_DEPTH, it) })
+                    DecimalInputField("Росток спинки", m.backNeckDepthCm, "см", { viewModel.updateMeasurements(m.copy(backNeckDepthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.BACK_NECK_DEPTH], onFocusChange = { onFieldFocus(MeasurementField.BACK_NECK_DEPTH, it) })
                     if (proj.neckline == NecklineType.TURTLENECK) {
-                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.COLLAR_HEIGHT, it) })
+                        DecimalInputField("Высота стойки", m.collarHeightCm, "см", { viewModel.updateMeasurements(m.copy(collarHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.COLLAR_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.COLLAR_HEIGHT, it) })
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
@@ -552,32 +575,32 @@ private fun DesignerInputPanel(
             SectionTitle("Рукав (см)")
             if (columns >= 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_LENGTH, it) })
-                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.CUFF_RIB_HEIGHT, it) })
-                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.WRIST_WIDTH, it) })
+                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SLEEVE_LENGTH], onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_LENGTH, it) })
+                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.CUFF_RIB_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.CUFF_RIB_HEIGHT, it) })
+                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.WRIST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.WRIST_WIDTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
-                    DecimalInputField("Свобода рукава", m.sleeveEaseCm, "см", { viewModel.updateMeasurements(m.copy(sleeveEaseCm = it)) }, Modifier.weight(1f), allowNegative = true, onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
+                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.UPPER_ARM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
+                    DecimalInputField("Свобода рукава", m.sleeveEaseCm, "см", { viewModel.updateMeasurements(m.copy(sleeveEaseCm = it)) }, Modifier.weight(1f), allowNegative = true, warningSeverity = fieldWarnings[MeasurementField.UPPER_ARM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
                     if (proj.construction == ConstructionType.SET_IN) {
-                        DecimalInputField("Высота оката", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_CAP_HEIGHT, it) })
+                        DecimalInputField("Высота оката", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SLEEVE_CAP_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_CAP_HEIGHT, it) })
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_LENGTH, it) })
-                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.CUFF_RIB_HEIGHT, it) })
+                    DecimalInputField("Длина рукава", m.sleeveLengthCm, "см", { viewModel.updateMeasurements(m.copy(sleeveLengthCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SLEEVE_LENGTH], onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_LENGTH, it) })
+                    DecimalInputField("Манжета", m.cuffRibHeightCm, "см", { viewModel.updateMeasurements(m.copy(cuffRibHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.CUFF_RIB_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.CUFF_RIB_HEIGHT, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.WRIST_WIDTH, it) })
-                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
+                    DecimalInputField("Обхват запястья", m.wristCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(wristCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.WRIST_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.WRIST_WIDTH, it) })
+                    DecimalInputField("Обхват бицепса", m.upperArmCircumferenceCm, "см", { viewModel.updateMeasurements(m.copy(upperArmCircumferenceCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.UPPER_ARM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DecimalInputField("Свобода рукава", m.sleeveEaseCm, "см", { viewModel.updateMeasurements(m.copy(sleeveEaseCm = it)) }, Modifier.weight(1f), allowNegative = true, onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
+                    DecimalInputField("Свобода рукава", m.sleeveEaseCm, "см", { viewModel.updateMeasurements(m.copy(sleeveEaseCm = it)) }, Modifier.weight(1f), allowNegative = true, warningSeverity = fieldWarnings[MeasurementField.UPPER_ARM_WIDTH], onFocusChange = { onFieldFocus(MeasurementField.UPPER_ARM_WIDTH, it) })
                     if (proj.construction == ConstructionType.SET_IN) {
-                        DecimalInputField("Высота оката", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.weight(1f), onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_CAP_HEIGHT, it) })
+                        DecimalInputField("Высота оката", m.sleeveCapHeightCm, "см", { viewModel.updateMeasurements(m.copy(sleeveCapHeightCm = it)) }, Modifier.weight(1f), warningSeverity = fieldWarnings[MeasurementField.SLEEVE_CAP_HEIGHT], onFocusChange = { onFieldFocus(MeasurementField.SLEEVE_CAP_HEIGHT, it) })
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
@@ -605,6 +628,7 @@ private fun DesignerPreviewPane(
     settings: AppSettings,
     unitMode: DrawingUnitMode,
     highlightedField: MeasurementField?,
+    onHighlightField: (MeasurementField?) -> Unit,
     onUnitChange: (DrawingUnitMode) -> Unit,
     onExportPdf: () -> Unit,
     onOpenFullBlueprint: () -> Unit,
@@ -612,6 +636,7 @@ private fun DesignerPreviewPane(
     onToggleCollapse: (() -> Unit)? = null,
     isCollapsed: Boolean = false,
 ) {
+    var warningsExpanded by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -649,20 +674,71 @@ private fun DesignerPreviewPane(
 
         if (pattern.warnings.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
+            val hasSevere = pattern.warnings.any { it.severity != WarningSeverity.INFO }
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (hasSevere) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                    else MaterialTheme.colorScheme.secondaryContainer,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${pattern.warnings.first().title}: ${pattern.warnings.first().message}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (hasSevere) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Рекомендации по посадке (${pattern.warnings.size}): ${pattern.warnings.first().title}",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        TextButton(onClick = { warningsExpanded = !warningsExpanded }) {
+                            Text(if (warningsExpanded) "Скрыть" else "Подробнее")
+                        }
+                    }
+
+                    val shownWarnings = if (warningsExpanded) pattern.warnings else listOf(pattern.warnings.first())
+                    shownWarnings.forEachIndexed { idx, w ->
+                        if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        Text(w.message, style = MaterialTheme.typography.bodyMedium)
+                        if (w.recommendation.isNotBlank()) {
+                            Text(
+                                text = "Совет: ${w.recommendation}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (w.affectedFields.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                w.affectedFields.forEach { f ->
+                                    FilterChip(
+                                        selected = highlightedField == f,
+                                        onClick = {
+                                            onHighlightField(if (highlightedField == f) null else f)
+                                        },
+                                        label = { Text("Показать: ${f.titleRu}") },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

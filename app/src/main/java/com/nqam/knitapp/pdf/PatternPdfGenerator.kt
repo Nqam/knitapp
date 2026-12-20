@@ -242,6 +242,17 @@ object PatternPdfGenerator {
             y += nLines * 13f + 10f
         }
 
+        if (pattern.warnings.isNotEmpty() && y < PAGE_H - 110f) {
+            canvas.drawText("Рекомендации по посадке:", MARGIN, y, sectionPaint)
+            y += 13f
+            for (w in pattern.warnings.take(3)) {
+                val msg = "• ${w.title}: ${w.recommendation.ifBlank { w.message }}"
+                val lines = drawWrappedText(canvas, msg, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 11f)
+                y += lines * 11f + 3f
+                if (y > PAGE_H - 80f) break
+            }
+        }
+
         // Abbreviations footnote legend
         val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#5C534B")

@@ -5,6 +5,8 @@ enum class AnnotationOrientation {
     HORIZONTAL_TOP,
     VERTICAL_LEFT,
     VERTICAL_RIGHT,
+    INTERNAL_HORIZONTAL,
+    INTERNAL_VERTICAL,
 }
 
 enum class WarningSeverity {
@@ -41,6 +43,8 @@ data class DimensionAnnotation(
     val labelNeedles: String? = null,
     val orientation: AnnotationOrientation,
     val offsetMm: Float = 14f,
+    val prefix: String = "",
+    val field: MeasurementField? = null,
 )
 
 data class ShapingStep(
@@ -88,6 +92,8 @@ data class FitValidationWarning(
     val severity: WarningSeverity,
     val title: String,
     val message: String,
+    val recommendation: String = "",
+    val affectedFields: List<MeasurementField> = emptyList(),
 )
 
 data class PiecePattern(

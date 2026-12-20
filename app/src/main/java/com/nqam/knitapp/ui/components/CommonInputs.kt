@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -35,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nqam.knitapp.domain.model.NecklineType
+import com.nqam.knitapp.domain.model.WarningSeverity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -49,6 +54,7 @@ fun DecimalInputField(
     modifier: Modifier = Modifier,
     decimals: Int = 1,
     allowNegative: Boolean = false,
+    warningSeverity: WarningSeverity? = null,
     onFocusChange: (Boolean) -> Unit = {},
 ) {
     val formatted = remember(value, decimals) {
@@ -80,6 +86,16 @@ fun DecimalInputField(
         },
         label = { Text(label, maxLines = 1) },
         suffix = { Text(suffix) },
+        isError = warningSeverity == WarningSeverity.WARNING || warningSeverity == WarningSeverity.ERROR,
+        trailingIcon = when (warningSeverity) {
+            WarningSeverity.WARNING, WarningSeverity.ERROR -> {
+                { Icon(Icons.Default.WarningAmber, contentDescription = "Требует внимания", tint = MaterialTheme.colorScheme.error) }
+            }
+            WarningSeverity.INFO -> {
+                { Icon(Icons.Default.Info, contentDescription = "Совет", tint = MaterialTheme.colorScheme.primary) }
+            }
+            null -> null
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier

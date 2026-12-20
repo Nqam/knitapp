@@ -143,4 +143,53 @@ class PatternCalculatorTest {
         assertTrue(front.highlightTargets.containsKey(MeasurementField.FRONT_NECK_DEPTH))
         assertTrue(looseSleeve.highlightTargets.containsKey(MeasurementField.UPPER_ARM_WIDTH))
     }
+
+    @Test
+    fun `armhole depth excludes shoulder slope and all parts have full dimensions`() {
+        val meas = SizePresets.measurementsFor(SizePreset.M)
+        val res = PatternCalculator.calculate(
+            SweaterProject(
+                id = "dim-audit",
+                name = "Dim Audit",
+                construction = ConstructionType.SET_IN,
+                neckline = NecklineType.ROUND,
+                measurements = meas,
+            )
+        )
+        val back = res.pieces.first { it.id == "back" }
+        val front = res.pieces.first { it.id == "front" }
+        val sleeve = res.pieces.first { it.id == "sleeve" }
+
+        assertTrue("Expected >= 10 annotations on Back, got ${back.annotations.size}", back.annotations.size >= 10)
+        assertTrue("Expected >= 10 annotations on Front, got ${front.annotations.size}", front.annotations.size >= 10)
+        assertTrue("Expected >= 6 annotations on Sleeve, got ${sleeve.annotations.size}", sleeve.annotations.size >= 6)
+
+        val armholeAnn = back.annotations.first { it.field == MeasurementField.ARMHOLE_DEPTH }
+        val slopeAnn = back.annotations.first { it.field == MeasurementField.SHOULDER_SLOPE }
+        assertEquals(armholeAnn.end.yCm, slopeAnn.start.yCm, 0.01)
+        assertTrue(armholeAnn.end.yCm < back.maxHeightCm - 1.0)
+    }
+
+    @Test
+    fun `smart fit warnings include recommendations and affected fields`() {
+        val badMeas = SizePresets.measurementsFor(SizePreset.M).copy(
+            shoulderWidthCm = 20.0,
+            backNeckDepthCm = 12.0,
+            frontNeckDepthCm = 6.0,
+            wristCircumferenceCm = 36.0,
+        )
+        val res = PatternCalculator.calculate(
+            SweaterProject(
+                id = "bad-fit",
+                name = "Bad Fit",
+                construction = ConstructionType.SET_IN,
+                gauge = Gauge(stitchesPerCm = 22.0, rowsPerCm = 30.0),
+                measurements = badMeas,
+            )
+        )
+        assertTrue(res.warnings.any { MeasurementField.GAUGE in it.affectedFields && it.recommendation.isNotBlank() })
+        assertTrue(res.warnings.any { MeasurementField.SHOULDER_WIDTH in it.affectedFields && it.recommendation.isNotBlank() })
+        assertTrue(res.warnings.any { MeasurementField.BACK_NECK_DEPTH in it.affectedFields && it.recommendation.isNotBlank() })
+        assertTrue(res.warnings.any { MeasurementField.WRIST_WIDTH in it.affectedFields && it.recommendation.isNotBlank() })
+    }
 }

@@ -53,10 +53,12 @@ object PatternCalculator {
         val hemWidthCm = m.hemCircumferenceCm / 2.0
         val hemWidthSts = roundToEven(hemWidthCm * pp, 20)
 
-        val totalRows = roundToEvenRows(m.totalLengthCm * pr, 20)
+        val rawTotalRows = roundToEvenRows(m.totalLengthCm * pr, 20)
         val hemRibRows = roundToEvenRows(m.hemRibHeightCm * pr, 2)
         val armholeRows = roundToEvenRows(m.armholeDepthCm * pr, 10)
-        val bodyToArmholeRows = max(4, totalRows - armholeRows)
+        val shoulderSlopeRows = if (construction == ConstructionType.RAGLAN) 0 else roundToEvenRows(m.shoulderSlopeCm * pr, 4)
+        val bodyToArmholeRows = max(4, rawTotalRows - armholeRows - shoulderSlopeRows)
+        val totalRows = bodyToArmholeRows + armholeRows + shoulderSlopeRows
 
         val neckWidthCmEffective = if (neckline == NecklineType.BOAT) {
             max(m.neckWidthCm, bodyWidthCm * 0.48).coerceAtMost(bodyWidthCm * 0.72)
@@ -73,7 +75,6 @@ object PatternCalculator {
 
         val frontNeckRows = roundToEvenRows(frontNeckDepthCmEffective * pr, 4)
         val backNeckRows = roundToEvenRows(m.backNeckDepthCm.coerceAtLeast(1.5) * pr, 4)
-        val shoulderSlopeRows = if (construction == ConstructionType.RAGLAN) 0 else roundToEvenRows(m.shoulderSlopeCm * pr, 4)
 
         // Formulas: Base
         formulas.add(
@@ -108,10 +109,20 @@ object PatternCalculator {
         formulas.add(
             FormulaEntry(
                 category = "Базовые мерки и плотность",
-                title = "Высота до проймы и глубина проймы",
-                symbolicFormula = "Р_до_пр = Р_общ - (Гл_пр × Пр)",
-                substitutedFormula = "$totalRows - (${f1(m.armholeDepthCm)} × ${f2(pr)})",
-                resultText = "До проймы: $bodyToArmholeRows р., пройма: $armholeRows р.",
+                title = "Высота до проймы, пройма и скос плеча",
+                symbolicFormula = if (construction == ConstructionType.RAGLAN) {
+                    "Р_до_пр = Р_общ - Р_реглана"
+                } else {
+                    "Р_до_пр = Р_общ - Р_проймы - Р_скоса"
+                },
+                substitutedFormula = if (construction == ConstructionType.RAGLAN) {
+                    "$totalRows - $armholeRows"
+                } else {
+                    "$totalRows - $armholeRows - $shoulderSlopeRows"
+                },
+                resultText = "До проймы: $bodyToArmholeRows р., пройма: $armholeRows р." +
+                    if (shoulderSlopeRows > 0) ", скос: $shoulderSlopeRows р." else "",
+                note = "Глубина проймы считается строго до начала скоса плеча",
             )
         )
 
@@ -288,7 +299,13 @@ object PatternCalculator {
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
                         title = "Малая посадка оката рукава",
-                        message = "Длина оката (${f1(capPerimCm)} см) почти равна или меньше проймы (${f1(armholePerimCm)} см). Рекомендуется увеличить обхват руки вверху или высоту оката на 1–2 см.",
+                        message = "Длина оката (${f1(capPerimCm)} см) почти равна или меньше длины проймы (${f1(armholePerimCm)} см): посадка ${f1(easeDiff)} см при норме +1.5..+4.5 см.",
+                        recommendation = "Увеличьте обхват бицепса или свободу рукава на 2–3 см, либо высоту оката на 1–2 см.",
+                        affectedFields = listOf(
+                            MeasurementField.UPPER_ARM_WIDTH,
+                            MeasurementField.SLEEVE_CAP_HEIGHT,
+                            MeasurementField.ARMHOLE_DEPTH,
+                        ),
                     )
                 )
             } else if (easeDiff > 6.5) {
@@ -296,7 +313,13 @@ object PatternCalculator {
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
                         title = "Избыточная посадка оката",
-                        message = "Окат длиннее проймы на ${f1(easeDiff)} см — возможны складки при втачивании. Проверьте глубину проймы или ширину рукава.",
+                        message = "Окат длиннее проймы на ${f1(easeDiff)} см (норма +1.5..+4.5 см) — возможны складки при втачивании.",
+                        recommendation = "Уменьшите свободу рукава или высоту оката на 1.5–3 см, либо увеличьте глубину проймы на 1–2 см.",
+                        affectedFields = listOf(
+                            MeasurementField.UPPER_ARM_WIDTH,
+                            MeasurementField.SLEEVE_CAP_HEIGHT,
+                            MeasurementField.ARMHOLE_DEPTH,
+                        ),
                     )
                 )
             }
@@ -588,7 +611,7 @@ object PatternCalculator {
                 contour.add(Point2D(cx - halfBody + underarmCm, armholeStartCm))
                 // Smooth concave armhole curve
                 val steps = 6
-                val curveHeight = m.armholeDepthCm * 0.45
+                val curveHeight = (shoulderOuterY - armholeStartCm).coerceAtLeast(1.0) * 0.45
                 for (i in 1..steps) {
                     val t = i.toDouble() / steps
                     val dx = (armholeIndentCm - underarmCm) * sin(t * PI / 2.0)
@@ -648,7 +671,7 @@ object PatternCalculator {
                 val underarmCm = underarmBindOffSts / pp
                 contour.add(Point2D(cx + topHalfWidth, shoulderOuterY))
                 val steps = 6
-                val curveHeight = m.armholeDepthCm * 0.45
+                val curveHeight = (shoulderOuterY - armholeStartCm).coerceAtLeast(1.0) * 0.45
                 for (i in steps downTo 1) {
                     val t = i.toDouble() / steps
                     val dx = (armholeIndentCm - underarmCm) * sin(t * PI / 2.0)
@@ -679,16 +702,74 @@ object PatternCalculator {
             guides.add(Point2D(cx - topHalfWidth, shoulderOuterY) to Point2D(cx + topHalfWidth, shoulderOuterY))
         }
 
-        // Dimension annotations
+        // Complete ГОСТ/ЕСКД dimension annotations (inner breakdowns closer, totals further out)
+        val armholeOnlyCm = shoulderOuterY - armholeStartCm
+        val bodyBeforeArmholeCm = armholeStartCm - hemHeightCm
         val annotations = mutableListOf(
+            // Bottom: Hem cast-on width
+            DimensionAnnotation(
+                start = Point2D(cx - halfHem, 0.0),
+                end = Point2D(cx + halfHem, 0.0),
+                labelCm = "${f1(hemWidthCm)} см",
+                labelStitchesOrRows = "$hemWidthSts п.",
+                labelNeedles = formatNeedleRange(hemWidthSts),
+                orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
+                offsetMm = 14f,
+                prefix = "Низ",
+                field = MeasurementField.HEM_WIDTH,
+            ),
+            // Left inner chain: hem rib + rib-to-armhole
             DimensionAnnotation(
                 start = Point2D(cx - halfBody, 0.0),
-                end = Point2D(cx + halfBody, 0.0),
-                labelCm = "${f1(bodyWidthCm)} см",
-                labelStitchesOrRows = "$bodyWidthSts п.",
-                labelNeedles = formatNeedleRange(bodyWidthSts),
-                orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
+                end = Point2D(cx - halfBody, hemHeightCm),
+                labelCm = "${f1(hemHeightCm)} см",
+                labelStitchesOrRows = "$hemRibRows р.",
+                orientation = AnnotationOrientation.VERTICAL_LEFT,
+                offsetMm = 14f,
+                prefix = "Рез.",
+                field = MeasurementField.HEM_RIB_HEIGHT,
             ),
+            DimensionAnnotation(
+                start = Point2D(cx - halfBody, hemHeightCm),
+                end = Point2D(cx - halfBody, armholeStartCm),
+                labelCm = "${f1(bodyBeforeArmholeCm)} см",
+                labelStitchesOrRows = "${bodyToArmholeRows - hemRibRows} р.",
+                orientation = AnnotationOrientation.VERTICAL_LEFT,
+                offsetMm = 14f,
+                prefix = "Тело",
+            ),
+            // Left outer total: total length
+            DimensionAnnotation(
+                start = Point2D(cx - halfBody, 0.0),
+                end = Point2D(cx - halfBody, totalHeightCm),
+                labelCm = "${f1(totalHeightCm)} см",
+                labelStitchesOrRows = "$totalRows р.",
+                orientation = AnnotationOrientation.VERTICAL_LEFT,
+                offsetMm = 34f,
+                prefix = "Длина",
+                field = MeasurementField.TOTAL_LENGTH,
+            ),
+            // Right inner chain: bottom-to-armhole + armhole depth (WITHOUT shoulder slope) + shoulder slope
+            DimensionAnnotation(
+                start = Point2D(cx + halfBody, 0.0),
+                end = Point2D(cx + halfBody, armholeStartCm),
+                labelCm = "${f1(armholeStartCm)} см",
+                labelStitchesOrRows = "$bodyToArmholeRows р.",
+                orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                offsetMm = 14f,
+                prefix = "До пр.",
+            ),
+            DimensionAnnotation(
+                start = Point2D(cx + halfBody, armholeStartCm),
+                end = Point2D(cx + halfBody, if (construction == ConstructionType.RAGLAN) totalHeightCm else shoulderOuterY),
+                labelCm = "${f1(if (construction == ConstructionType.RAGLAN) totalHeightCm - armholeStartCm else armholeOnlyCm)} см",
+                labelStitchesOrRows = "$armholeRows р.",
+                orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                offsetMm = 14f,
+                prefix = if (construction == ConstructionType.RAGLAN) "Регл." else "Пройма",
+                field = MeasurementField.ARMHOLE_DEPTH,
+            ),
+            // Top inner: neckline width
             DimensionAnnotation(
                 start = Point2D(cx - halfNeck, totalHeightCm),
                 end = Point2D(cx + halfNeck, totalHeightCm),
@@ -696,22 +777,103 @@ object PatternCalculator {
                 labelStitchesOrRows = "$neckWidthSts п.",
                 labelNeedles = formatNeedleRange(neckWidthSts),
                 orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                offsetMm = 14f,
+                prefix = "Горл.",
+                field = MeasurementField.NECK_WIDTH,
             ),
+            // Internal chest width
             DimensionAnnotation(
-                start = Point2D(cx - halfBody, 0.0),
-                end = Point2D(cx - halfBody, totalHeightCm),
-                labelCm = "${f1(totalHeightCm)} см",
-                labelStitchesOrRows = "$totalRows р.",
-                orientation = AnnotationOrientation.VERTICAL_LEFT,
+                start = Point2D(cx - halfBody, (hemHeightCm + armholeStartCm) * 0.55),
+                end = Point2D(cx + halfBody, (hemHeightCm + armholeStartCm) * 0.55),
+                labelCm = "${f1(bodyWidthCm)} см",
+                labelStitchesOrRows = "$bodyWidthSts п.",
+                labelNeedles = formatNeedleRange(bodyWidthSts),
+                orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
+                prefix = "Грудь",
+                field = MeasurementField.CHEST_WIDTH,
             ),
+            // Internal neckline depth
             DimensionAnnotation(
-                start = Point2D(cx + halfBody, armholeStartCm),
-                end = Point2D(cx + halfBody, totalHeightCm),
-                labelCm = "${f1(m.armholeDepthCm)} см",
-                labelStitchesOrRows = "$armholeRows р.",
-                orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                start = Point2D(cx, neckStartY),
+                end = Point2D(cx, totalHeightCm),
+                labelCm = "${f1(actualNeckDepthCm)} см",
+                labelStitchesOrRows = "$neckDepthRows р.",
+                orientation = AnnotationOrientation.INTERNAL_VERTICAL,
+                prefix = if (isFront) "Вырез" else "Росток",
+                field = if (isFront) MeasurementField.FRONT_NECK_DEPTH else MeasurementField.BACK_NECK_DEPTH,
             ),
         )
+
+        if (construction != ConstructionType.RAGLAN) {
+            if (shoulderSlopeRows > 0) {
+                annotations.add(
+                    DimensionAnnotation(
+                        start = Point2D(cx + halfBody, shoulderOuterY),
+                        end = Point2D(cx + halfBody, totalHeightCm),
+                        labelCm = "${f1(shoulderSlopeCm)} см",
+                        labelStitchesOrRows = "$shoulderSlopeRows р.",
+                        orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                        offsetMm = 14f,
+                        prefix = "Скос",
+                        field = MeasurementField.SHOULDER_SLOPE,
+                    )
+                )
+            }
+            val shoulderCm = shoulderStsPerSide / pp
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx - topHalfWidth, totalHeightCm),
+                    end = Point2D(cx - halfNeck, totalHeightCm),
+                    labelCm = "${f1(shoulderCm)} см",
+                    labelStitchesOrRows = "$shoulderStsPerSide п.",
+                    orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                    offsetMm = 14f,
+                    prefix = "Плечо",
+                    field = MeasurementField.SHOULDER_WIDTH,
+                )
+            )
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx + halfNeck, totalHeightCm),
+                    end = Point2D(cx + topHalfWidth, totalHeightCm),
+                    labelCm = "${f1(shoulderCm)} см",
+                    labelStitchesOrRows = "$shoulderStsPerSide п.",
+                    orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                    offsetMm = 14f,
+                    prefix = "Плечо",
+                    field = MeasurementField.SHOULDER_WIDTH,
+                )
+            )
+            val totalShouldersSts = neckWidthSts + 2 * shoulderStsPerSide
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx - topHalfWidth, totalHeightCm),
+                    end = Point2D(cx + topHalfWidth, totalHeightCm),
+                    labelCm = "${f1(topHalfWidth * 2.0)} см",
+                    labelStitchesOrRows = "$totalShouldersSts п.",
+                    labelNeedles = formatNeedleRange(totalShouldersSts),
+                    orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                    offsetMm = 32f,
+                    prefix = "Плечи",
+                )
+            )
+        }
+        if (m.useWaistShaping && construction != ConstructionType.DROP_SHOULDER) {
+            val waistHalfCm = (m.waistCircumferenceCm / 2.0) / 2.0
+            val waistSts = roundToEven((m.waistCircumferenceCm / 2.0) * pp, 20)
+            val waistY = (hemHeightCm + armholeStartCm) * 0.35
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx - waistHalfCm, waistY),
+                    end = Point2D(cx + waistHalfCm, waistY),
+                    labelCm = "${f1(m.waistCircumferenceCm / 2.0)} см",
+                    labelStitchesOrRows = "$waistSts п.",
+                    orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
+                    prefix = "Талия",
+                    field = MeasurementField.WAIST_WIDTH,
+                )
+            )
+        }
 
         // Control checkpoints
         val topRemainingSts = if (construction == ConstructionType.RAGLAN) 0 else shoulderStsPerSide * 2
@@ -827,11 +989,12 @@ object PatternCalculator {
                 "Резинка ${f1(hemHeightCm)} см ($hemRibRows р.)",
             )
         )
+        val armholeEndHighlightY = if (construction == ConstructionType.RAGLAN) totalHeightCm else shoulderOuterY
         highlights[MeasurementField.ARMHOLE_DEPTH] = listOf(
             HighlightOverlay.Segment(
                 Point2D(cx + halfBody, armholeStartCm),
-                Point2D(cx + halfBody, totalHeightCm),
-                "Пройма ${f1(m.armholeDepthCm)} см ($armholeRows р.)",
+                Point2D(cx + halfBody, armholeEndHighlightY),
+                "Пройма ${f1(armholeEndHighlightY - armholeStartCm)} см ($armholeRows р.)",
             )
         )
         if (construction != ConstructionType.RAGLAN) {
@@ -1123,7 +1286,9 @@ object PatternCalculator {
             guides.add(Point2D(cx - halfUpper, capStartHeightCm) to Point2D(cx + halfUpper, capStartHeightCm))
         }
 
-        val annotations = listOf(
+        val taperHeightCm = capStartHeightCm - cuffHeightCm
+        val capHeightCm = totalHeightCm - capStartHeightCm
+        val annotations = mutableListOf(
             DimensionAnnotation(
                 start = Point2D(cx - halfCuff, 0.0),
                 end = Point2D(cx + halfCuff, 0.0),
@@ -1131,6 +1296,19 @@ object PatternCalculator {
                 labelStitchesOrRows = "$cuffSts п.",
                 labelNeedles = formatNeedleRange(cuffSts),
                 orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
+                offsetMm = 14f,
+                prefix = "Манж.",
+                field = MeasurementField.WRIST_WIDTH,
+            ),
+            DimensionAnnotation(
+                start = Point2D(cx - halfTop, totalHeightCm),
+                end = Point2D(cx + halfTop, totalHeightCm),
+                labelCm = "${f1(topWidthCm)} см",
+                labelStitchesOrRows = "$topBindOffSts п.",
+                labelNeedles = formatNeedleRange(topBindOffSts),
+                orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                offsetMm = 14f,
+                prefix = if (construction == ConstructionType.DROP_SHOULDER) "Верх" else "Окат",
             ),
             DimensionAnnotation(
                 start = Point2D(cx - halfUpper, capStartHeightCm),
@@ -1138,7 +1316,9 @@ object PatternCalculator {
                 labelCm = "${f1(upperWidthCm)} см",
                 labelStitchesOrRows = "$upperArmSts п.",
                 labelNeedles = formatNeedleRange(upperArmSts),
-                orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
+                prefix = "Бицепс",
+                field = MeasurementField.UPPER_ARM_WIDTH,
             ),
             DimensionAnnotation(
                 start = Point2D(cx - halfUpper, 0.0),
@@ -1146,8 +1326,44 @@ object PatternCalculator {
                 labelCm = "${f1(totalHeightCm)} см",
                 labelStitchesOrRows = "$totalSleeveRows р.",
                 orientation = AnnotationOrientation.VERTICAL_LEFT,
+                offsetMm = 18f,
+                prefix = "Длина",
+                field = MeasurementField.SLEEVE_LENGTH,
+            ),
+            DimensionAnnotation(
+                start = Point2D(cx + halfUpper, 0.0),
+                end = Point2D(cx + halfUpper, cuffHeightCm),
+                labelCm = "${f1(cuffHeightCm)} см",
+                labelStitchesOrRows = "$cuffRows р.",
+                orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                offsetMm = 14f,
+                prefix = "Манж.",
+                field = MeasurementField.CUFF_RIB_HEIGHT,
+            ),
+            DimensionAnnotation(
+                start = Point2D(cx + halfUpper, cuffHeightCm),
+                end = Point2D(cx + halfUpper, capStartHeightCm),
+                labelCm = "${f1(taperHeightCm)} см",
+                labelStitchesOrRows = "$taperRows р.",
+                orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                offsetMm = 14f,
+                prefix = "Скос",
             ),
         )
+        if (capRows > 0) {
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx + halfUpper, capStartHeightCm),
+                    end = Point2D(cx + halfUpper, totalHeightCm),
+                    labelCm = "${f1(capHeightCm)} см",
+                    labelStitchesOrRows = "$capRows р.",
+                    orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                    offsetMm = 14f,
+                    prefix = if (construction == ConstructionType.RAGLAN) "Регл." else "Окат",
+                    field = MeasurementField.SLEEVE_CAP_HEIGHT,
+                )
+            )
+        }
 
         val checkpoints = listOf(
             ControlCheckpoint("Набор (манжета)", 0.0, 1, cuffWidthCm, cuffSts, formatNeedleRange(cuffSts)),
@@ -1308,6 +1524,8 @@ object PatternCalculator {
                     labelStitchesOrRows = "$collarSts п.",
                     labelNeedles = formatNeedleRange(collarSts),
                     orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
+                    offsetMm = 14f,
+                    prefix = "Длина",
                 ),
                 DimensionAnnotation(
                     start = Point2D(0.0, 0.0),
@@ -1315,6 +1533,18 @@ object PatternCalculator {
                     labelCm = "${f1(heightCm)} см",
                     labelStitchesOrRows = "$collarRows р.",
                     orientation = AnnotationOrientation.VERTICAL_LEFT,
+                    offsetMm = 14f,
+                    prefix = "Высота",
+                    field = MeasurementField.COLLAR_HEIGHT,
+                ),
+                DimensionAnnotation(
+                    start = Point2D(widthCm, 0.0),
+                    end = Point2D(widthCm, heightCm / 2.0),
+                    labelCm = "${f1(heightCm / 2.0)} см",
+                    labelStitchesOrRows = "${collarRows / 2} р.",
+                    orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                    offsetMm = 14f,
+                    prefix = "Сгиб",
                 ),
             ),
             shapingSteps = listOf(
@@ -1445,59 +1675,227 @@ object PatternCalculator {
     ): List<FitValidationWarning> {
         val list = mutableListOf<FitValidationWarning>()
         val bodyWidthCm = (m.chestCircumferenceCm + m.easeCm) / 2.0
+        val chestWithEase = m.chestCircumferenceCm + m.easeCm
+        val upperArmWithEase = m.upperArmCircumferenceCm + m.sleeveEaseCm
+
+        // 1. Gauge sanity (10cm entered instead of 1cm, or very coarse yarn)
+        if (pp > 6.5 || pr > 9.0) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Слишком высокая плотность (возможно, за 10 см?)",
+                    message = "Указано ${f2(pp)} п./см × ${f2(pr)} р./см. Поля принимают значения именно в 1 см.",
+                    recommendation = "Если вы измерили образец 10×10 см, разделите значения на 10 (например, ${f2(pp / 10.0)} и ${f2(pr / 10.0)}) или нажмите «Из образца».",
+                    affectedFields = listOf(MeasurementField.GAUGE),
+                )
+            )
+        } else if (pp < 0.7 || pr < 0.7) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.INFO,
+                    title = "Очень крупная пряжа",
+                    message = "Низкая плотность (${f2(pp)} п/см × ${f2(pr)} р/см) дает большие округления до четных петель.",
+                    recommendation = "Перепроверьте замер образца после ВТО через кнопку «Из образца».",
+                    affectedFields = listOf(MeasurementField.GAUGE),
+                )
+            )
+        }
+
+        // 2. Body ease
         if (m.easeCm < 0) {
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.INFO,
                     title = "Отрицательная свобода облегания",
-                    message = "Изделие будет сидеть в обтяжку (свобода ${f1(m.easeCm)} см). Убедитесь, что трикотаж эластичен.",
+                    message = "Свитер будет сидеть в обтяжку (свобода ${f1(m.easeCm)} см при Ог ${f1(m.chestCircumferenceCm)} см).",
+                    recommendation = "Для классической посадки укажите свободу +6..+10 см, для облегающей резинки оставьте ${f1(m.easeCm)} см.",
+                    affectedFields = listOf(MeasurementField.CHEST_WIDTH),
                 )
             )
-        }
-        if (m.neckWidthCm >= bodyWidthCm * 0.65) {
-            list.add(
-                FitValidationWarning(
-                    severity = WarningSeverity.WARNING,
-                    title = "Очень широкая горловина",
-                    message = "Ширина горловины (${f1(m.neckWidthCm)} см) близка к ширине детали (${f1(bodyWidthCm)} см).",
-                )
-            )
-        }
-        if (m.armholeDepthCm >= m.totalLengthCm * 0.55) {
-            list.add(
-                FitValidationWarning(
-                    severity = WarningSeverity.WARNING,
-                    title = "Глубокая пройма",
-                    message = "Глубина проймы (${f1(m.armholeDepthCm)} см) превышает половину длины свитера.",
-                )
-            )
-        }
-        if (construction == ConstructionType.SET_IN && m.sleeveCapHeightCm >= m.armholeDepthCm) {
+        } else if (m.easeCm > 30.0) {
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.INFO,
-                    title = "Высокий окат рукава",
-                    message = "Высота оката (${f1(m.sleeveCapHeightCm)} см) обычно на 5–8 см меньше глубины проймы (${f1(m.armholeDepthCm)} см).",
+                    title = "Экстремальный оверсайз",
+                    message = "Свобода облегания ${f1(m.easeCm)} см увеличивает ширину детали до ${f1(bodyWidthCm)} см.",
+                    recommendation = "Для комфортного оверсайза обычно достаточно +10..+20 см.",
+                    affectedFields = listOf(MeasurementField.CHEST_WIDTH),
                 )
             )
         }
-        if (pp < 0.7 || pr < 0.7) {
+
+        // 3. Hem vs Chest mismatch
+        if (kotlin.math.abs(m.hemCircumferenceCm - chestWithEase) > 20.0) {
+            val recLow = (chestWithEase - 6.0).coerceAtLeast(50.0)
+            val recHigh = chestWithEase + 6.0
             list.add(
                 FitValidationWarning(
-                    severity = WarningSeverity.INFO,
-                    title = "Крупная пряжа",
-                    message = "Низкая плотность (${f2(pp)} п/см × ${f2(pr)} р/см) — проверьте точность замера образца.",
+                    severity = WarningSeverity.WARNING,
+                    title = "Сильный перепад между низом и грудью",
+                    message = "Обхват низа (${f1(m.hemCircumferenceCm)} см) отличается от груди со свободой (${f1(chestWithEase)} см) более чем на 20 см.",
+                    recommendation = "Рекомендуется задать обхват низа в диапазоне ${f1(recLow)}..${f1(recHigh)} см.",
+                    affectedFields = listOf(MeasurementField.HEM_WIDTH, MeasurementField.CHEST_WIDTH),
                 )
             )
         }
+
+        // 4. Waist shaping sanity
+        if (m.useWaistShaping && m.waistCircumferenceCm >= chestWithEase - 2.0) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Приталивание не имеет убавок",
+                    message = "Обхват талии (${f1(m.waistCircumferenceCm)} см) не меньше обхвата груди со свободой (${f1(chestWithEase)} см).",
+                    recommendation = "Уменьшите обхват талии до ${f1(chestWithEase - 8.0)} см или отключите приталивание.",
+                    affectedFields = listOf(MeasurementField.WAIST_WIDTH, MeasurementField.CHEST_WIDTH),
+                )
+            )
+        }
+
+        // 5. Neckline width
+        val maxNeckRatio = if (neckline == NecklineType.BOAT) 0.78 else 0.62
+        if (m.neckWidthCm >= bodyWidthCm * maxNeckRatio) {
+            val recMax = bodyWidthCm * (if (neckline == NecklineType.BOAT) 0.65 else 0.45)
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Слишком широкая горловина",
+                    message = "Ширина горловины (${f1(m.neckWidthCm)} см) почти равна ширине детали (${f1(bodyWidthCm)} см) — плечи могут сползать.",
+                    recommendation = "Рекомендуется уменьшить ширину горловины до ${f1(recMax.coerceAtLeast(16.0))} см или увеличить свободу по груди.",
+                    affectedFields = listOf(MeasurementField.NECK_WIDTH, MeasurementField.SHOULDER_WIDTH),
+                )
+            )
+        } else if (m.neckWidthCm < 14.0 && m.chestCircumferenceCm >= 80.0) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Узкая горловина",
+                    message = "При ширине горловины ${f1(m.neckWidthCm)} см голова может проходить с трудом.",
+                    recommendation = "Для взрослого свитера рекомендуется ширина горловины 17.0..21.0 см.",
+                    affectedFields = listOf(MeasurementField.NECK_WIDTH),
+                )
+            )
+        }
+
+        // 6. Set-in shoulder + neck vs body width
+        if (construction == ConstructionType.SET_IN && (m.neckWidthCm + 2.0 * m.shoulderWidthCm) > bodyWidthCm - 4.0) {
+            val maxRecShoulder = ((bodyWidthCm - m.neckWidthCm - 6.0) / 2.0).coerceAtLeast(6.0)
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Плечи и горловина шире детали",
+                    message = "Сумма (горловина ${f1(m.neckWidthCm)} + 2×плечо ${f1(m.shoulderWidthCm)} = ${f1(m.neckWidthCm + 2 * m.shoulderWidthCm)} см) не оставляет места для выемки проймы (ширина детали ${f1(bodyWidthCm)} см).",
+                    recommendation = "Уменьшите ширину плеча до ${f1(maxRecShoulder)} см или увеличьте свободу по груди.",
+                    affectedFields = listOf(MeasurementField.SHOULDER_WIDTH, MeasurementField.NECK_WIDTH, MeasurementField.CHEST_WIDTH),
+                )
+            )
+        }
+
+        // 7. Armhole depth + shoulder slope vs total length
+        val slopeUsed = if (construction == ConstructionType.RAGLAN) 0.0 else m.shoulderSlopeCm
+        if (m.armholeDepthCm + slopeUsed >= m.totalLengthCm * 0.55) {
+            val recArmhole = (m.totalLengthCm * 0.34).coerceIn(18.0, 26.0)
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Слишком глубокая пройма",
+                    message = "Пройма (${f1(m.armholeDepthCm)} см) и скос плеча (${f1(slopeUsed)} см) занимают более 55% длины изделия (${f1(m.totalLengthCm)} см).",
+                    recommendation = "Рекомендуемая глубина проймы для этой длины: ${f1(recArmhole - 2.0)}..${f1(recArmhole + 2.0)} см (или увеличьте длину свитера).",
+                    affectedFields = listOf(MeasurementField.ARMHOLE_DEPTH, MeasurementField.SHOULDER_SLOPE, MeasurementField.TOTAL_LENGTH),
+                )
+            )
+        }
+
+        // 8. Hem rib height
+        val bodyAvailable = m.totalLengthCm - m.armholeDepthCm - slopeUsed
+        if (m.hemRibHeightCm >= bodyAvailable * 0.5) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Слишком высокая резинка низа",
+                    message = "Резинка (${f1(m.hemRibHeightCm)} см) занимает половину или больше тела свитера до проймы (${f1(bodyAvailable)} см).",
+                    recommendation = "Стандартная высота резинки низа — 4.0..7.0 см.",
+                    affectedFields = listOf(MeasurementField.HEM_RIB_HEIGHT, MeasurementField.TOTAL_LENGTH),
+                )
+            )
+        }
+
+        // 9. Back vs Front neck depth
+        if (m.backNeckDepthCm >= m.frontNeckDepthCm && neckline != NecklineType.BOAT) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Росток спинки не меньше выреза переда",
+                    message = "Глубина ростка спинки (${f1(m.backNeckDepthCm)} см) >= глубины горловины переда (${f1(m.frontNeckDepthCm)} см).",
+                    recommendation = "Установите росток спинки 2.0..3.5 см, а глубину переда — от 7.5 см (для лодочки можно меньше).",
+                    affectedFields = listOf(MeasurementField.BACK_NECK_DEPTH, MeasurementField.FRONT_NECK_DEPTH),
+                )
+            )
+        }
+
+        // 10. Excessive shoulder slope
+        if (construction != ConstructionType.RAGLAN && (m.shoulderSlopeCm > 6.5 || m.shoulderSlopeCm > m.armholeDepthCm * 0.35)) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Крутой скос плеча",
+                    message = "Скос плеча ${f1(m.shoulderSlopeCm)} см слишком велик относительно проймы (${f1(m.armholeDepthCm)} см).",
+                    recommendation = "Обычный скос плеча для взрослого свитера составляет 2.5..4.5 см.",
+                    affectedFields = listOf(MeasurementField.SHOULDER_SLOPE),
+                )
+            )
+        }
+
+        // 11. Sleeve ease & wrist vs bicep
         if (m.sleeveEaseCm < 0) {
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.INFO,
                     title = "Отрицательная свобода рукава",
-                    message = "Рукав будет плотно облегать руку (${f1(m.sleeveEaseCm)} см). Убедитесь в эластичности узора.",
+                    message = "Рукав будет плотно облегать руку (свобода ${f1(m.sleeveEaseCm)} см).",
+                    recommendation = "Для свободного или классического рукава рекомендуется свобода +3.0..+6.0 см.",
+                    affectedFields = listOf(MeasurementField.UPPER_ARM_WIDTH),
                 )
             )
+        }
+        if (m.wristCircumferenceCm >= upperArmWithEase - 2.0) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.WARNING,
+                    title = "Запястье шире или равно верху рукава",
+                    message = "Обхват запястья (${f1(m.wristCircumferenceCm)} см) почти равен верху рукава со свободой (${f1(upperArmWithEase)} см).",
+                    recommendation = "Уменьшите обхват запястья до ${f1((upperArmWithEase - 8.0).coerceAtLeast(15.0))} см или увеличьте свободу рукава.",
+                    affectedFields = listOf(MeasurementField.WRIST_WIDTH, MeasurementField.UPPER_ARM_WIDTH),
+                )
+            )
+        }
+
+        // 12. Set-in sleeve cap proportion & sleeve length
+        if (construction == ConstructionType.SET_IN) {
+            val idealCapLow = m.armholeDepthCm * 0.55
+            val idealCapHigh = m.armholeDepthCm * 0.85
+            if (m.sleeveCapHeightCm < idealCapLow || m.sleeveCapHeightCm > idealCapHigh) {
+                list.add(
+                    FitValidationWarning(
+                        severity = WarningSeverity.WARNING,
+                        title = "Непропорциональная высота оката рукава",
+                        message = "Высота оката (${f1(m.sleeveCapHeightCm)} см) не согласована с глубиной проймы (${f1(m.armholeDepthCm)} см).",
+                        recommendation = "Для втачного рукава высота оката обычно составляет 65–75% от глубины проймы: ${f1(m.armholeDepthCm * 0.65)}..${f1(m.armholeDepthCm * 0.75)} см.",
+                        affectedFields = listOf(MeasurementField.SLEEVE_CAP_HEIGHT, MeasurementField.ARMHOLE_DEPTH),
+                    )
+                )
+            }
+            if (m.sleeveLengthCm <= m.cuffRibHeightCm + m.sleeveCapHeightCm + 6.0) {
+                list.add(
+                    FitValidationWarning(
+                        severity = WarningSeverity.WARNING,
+                        title = "Слишком короткий рукав для оката и манжеты",
+                        message = "На расширение от манжеты (${f1(m.cuffRibHeightCm)} см) до оката (${f1(m.sleeveCapHeightCm)} см) почти не остается длины (длина рукава ${f1(m.sleeveLengthCm)} см).",
+                        recommendation = "Увеличьте длину рукава минимум до ${f1(m.cuffRibHeightCm + m.sleeveCapHeightCm + 15.0)} см или уменьшите манжету/окат.",
+                        affectedFields = listOf(MeasurementField.SLEEVE_LENGTH, MeasurementField.CUFF_RIB_HEIGHT, MeasurementField.SLEEVE_CAP_HEIGHT),
+                    )
+                )
+            }
         }
         return list
     }

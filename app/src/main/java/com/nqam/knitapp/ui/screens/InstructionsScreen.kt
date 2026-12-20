@@ -117,10 +117,15 @@ private fun SummaryTab(pattern: CalculatedPattern, layoutInfo: AdaptiveLayoutInf
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Проверка посадки и параметров", style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Проверка посадки и рекомендации", style = MaterialTheme.typography.titleMedium)
                         pattern.warnings.forEach { w ->
-                            Text("• ${w.title}: ${w.message}", style = MaterialTheme.typography.bodyMedium)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("• ${w.title}: ${w.message}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                if (w.recommendation.isNotBlank()) {
+                                    Text("  Совет: ${w.recommendation}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                     }
                 }
