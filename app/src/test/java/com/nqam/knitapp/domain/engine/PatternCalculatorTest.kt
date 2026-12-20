@@ -3,6 +3,7 @@ package com.nqam.knitapp.domain.engine
 import com.nqam.knitapp.domain.model.ConstructionType
 import com.nqam.knitapp.domain.model.Gauge
 import com.nqam.knitapp.domain.model.KnittingMode
+import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
 import com.nqam.knitapp.domain.model.SweaterProject
@@ -122,5 +123,24 @@ class PatternCalculatorTest {
         val back = result.pieces.first { it.id == "back" }
         val chestCheckpoint = back.checkpoints.first { it.label == "Начало проймы" }
         assertTrue(chestCheckpoint.widthCm < 48.0)
+    }
+
+    @Test
+    fun `sleeve ease increases upper sleeve width and populates highlights`() {
+        val tightMeas = SizePresets.measurementsFor(SizePreset.M).copy(sleeveEaseCm = 0.0)
+        val looseMeas = SizePresets.measurementsFor(SizePreset.M).copy(sleeveEaseCm = 8.0)
+        val tightRes = PatternCalculator.calculate(SweaterProject(id = "t", name = "T", measurements = tightMeas))
+        val looseRes = PatternCalculator.calculate(SweaterProject(id = "l", name = "L", measurements = looseMeas))
+
+        val tightSleeve = tightRes.pieces.first { it.id == "sleeve" }
+        val looseSleeve = looseRes.pieces.first { it.id == "sleeve" }
+        assertTrue(looseSleeve.maxStitches > tightSleeve.maxStitches)
+        assertTrue(looseSleeve.maxWidthCm > tightSleeve.maxWidthCm)
+        assertTrue(looseRes.formulas.any { it.title.contains("свобода облегания", ignoreCase = true) })
+
+        val front = looseRes.pieces.first { it.id == "front" }
+        assertTrue(front.highlightTargets.containsKey(MeasurementField.CHEST_WIDTH))
+        assertTrue(front.highlightTargets.containsKey(MeasurementField.FRONT_NECK_DEPTH))
+        assertTrue(looseSleeve.highlightTargets.containsKey(MeasurementField.UPPER_ARM_WIDTH))
     }
 }

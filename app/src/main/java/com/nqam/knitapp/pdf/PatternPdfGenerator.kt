@@ -179,7 +179,7 @@ object PatternPdfGenerator {
             "Ширина горловины" to "${f1(m.neckWidthCm)} см",
             "Глубина горловины (перед / спинка)" to "${f1(m.frontNeckDepthCm)} / ${f1(m.backNeckDepthCm)} см",
             "Длина рукава (с манжетой)" to "${f1(m.sleeveLengthCm)} (${f1(m.cuffRibHeightCm)}) см",
-            "Запястье / Верх рукава" to "${f1(m.wristCircumferenceCm)} / ${f1(m.upperArmCircumferenceCm)} см",
+            "Запястье / Бицепс (+свобода)" to "${f1(m.wristCircumferenceCm)} / ${f1(m.upperArmCircumferenceCm)} (+${f1(m.sleeveEaseCm)}) см",
             "Высота оката рукава" to "${f1(m.sleeveCapHeightCm)} см",
         )
 
@@ -238,8 +238,26 @@ object PatternPdfGenerator {
         if (proj.notes.isNotBlank()) {
             canvas.drawText("Заметки автора:", MARGIN, y, sectionPaint)
             y += 14f
-            drawWrappedText(canvas, proj.notes, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 13f)
+            val nLines = drawWrappedText(canvas, proj.notes, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 13f)
+            y += nLines * 13f + 10f
         }
+
+        // Abbreviations footnote legend
+        val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#5C534B")
+            textSize = 8f
+        }
+        canvas.drawText("Сноска сокращений:", MARGIN, PAGE_H - 68f, sectionPaint.apply { textSize = 9.5f })
+        drawWrappedText(
+            canvas,
+            "Пп — петель в 1 см; Пр — рядов в 1 см; Ог — обхват груди; Пр_об — свобода облегания; п. — петли; р. — ряды; " +
+                "Л—0—П — иглы от центра 0 на машине; ЧВ — частичное вязание; ПНП — переднее нерабочее положение игл; ВТО — влажно-тепловая обработка.",
+            MARGIN,
+            PAGE_H - 56f,
+            PAGE_W - 2 * MARGIN,
+            legendPaint,
+            10.5f,
+        )
 
         drawFooter(canvas, proj.name, pageNum)
     }

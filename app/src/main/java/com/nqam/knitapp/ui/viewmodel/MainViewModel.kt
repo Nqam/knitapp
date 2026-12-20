@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nqam.knitapp.data.AppSettings
 import com.nqam.knitapp.data.GitHubUpdateManager
+import com.nqam.knitapp.data.ProjectFileCodec
 import com.nqam.knitapp.data.ProjectRepository
 import com.nqam.knitapp.data.ReleaseInfo
 import com.nqam.knitapp.data.SettingsRepository
@@ -92,6 +93,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedDrawingUnit = MutableStateFlow(DrawingUnitMode.BOTH)
     val selectedDrawingUnit: StateFlow<DrawingUnitMode> = _selectedDrawingUnit.asStateFlow()
+
+    private val _projectFileMessage = MutableStateFlow<String?>(null)
+    val projectFileMessage: StateFlow<String?> = _projectFileMessage.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -256,6 +260,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearPdfState() {
         _pdfState.value = PdfUiState.Idle
+    }
+
+    fun clearProjectFileMessage() {
+        _projectFileMessage.value = null
+    }
+
+    fun exportProjectToUri(project: SweaterProject, destUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val ctx = getApplication<Application>()
+                val encoded = ProjectFileCodec.encodeProject(project)
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(destUri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(encoded)
+                    } ?: error("Не удалось открыть файл для записи")
+                }
+                _projectFileMessage.value = "Проект «${project.name}» сохранен в файл"
+            }.onFailure { err ->
+                _projectFileMessage.value = err.localizedMessage ?: "Ошибка сохранения файла проекта"
+            }
+        }
+    }
+
+    fun importProjectFromUri(srcUri: Uri, onImported: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching {
+                val ctx = getApplication<Application>()
+                val raw = withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(srcUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Не удалось прочитать выбранный файл")
+                }
+                val decoded = ProjectFileCodec.decodeProject(raw)
+                val saved = projectRepo.importProject(decoded)
+                _activeProject.value = saved
+                _projectFileMessage.value = "Проект «${saved.name}» открыт"
+                onImported()
+            }.onFailure { err ->
+                _projectFileMessage.value = err.localizedMessage ?: "Ошибка открытия файла проекта"
+            }
+        }
     }
 
     fun dismissStartupUpdateDialog() {

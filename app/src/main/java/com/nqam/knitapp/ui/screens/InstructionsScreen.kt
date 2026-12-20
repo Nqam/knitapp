@@ -49,6 +49,7 @@ import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.PiecePattern
 import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.adaptive.LayoutClass
+import com.nqam.knitapp.ui.components.AbbreviationsFootnoteCard
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 import java.util.Locale
 
@@ -200,6 +201,10 @@ private fun SummaryTab(pattern: CalculatedPattern, layoutInfo: AdaptiveLayoutInf
                 CheckpointCard(piece = piece, modifier = Modifier.fillMaxWidth())
             }
         }
+
+        item {
+            AbbreviationsFootnoteCard()
+        }
     }
 }
 
@@ -257,6 +262,10 @@ private fun FormulasTab(pattern: CalculatedPattern, layoutInfo: AdaptiveLayoutIn
                     FormulaCard(entry = entry, modifier = Modifier.fillMaxWidth())
                 }
             }
+        }
+
+        item {
+            AbbreviationsFootnoteCard()
         }
     }
 }

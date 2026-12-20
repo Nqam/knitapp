@@ -14,6 +14,8 @@ import com.nqam.knitapp.domain.model.ControlCheckpoint
 import com.nqam.knitapp.domain.model.DimensionAnnotation
 import com.nqam.knitapp.domain.model.FitValidationWarning
 import com.nqam.knitapp.domain.model.FormulaEntry
+import com.nqam.knitapp.domain.model.HighlightOverlay
+import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.PiecePattern
 import com.nqam.knitapp.domain.model.Point2D
@@ -783,6 +785,101 @@ object PatternCalculator {
             add("Горловина: $neckWidthSts п. (${f1(neckWidthCm)} см), глубина $neckDepthRows р. (${f1(neckDepthCm)} см)")
         }
 
+        val highlights = mutableMapOf<MeasurementField, List<HighlightOverlay>>()
+        highlights[MeasurementField.CHEST_WIDTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx - halfBody, armholeStartCm),
+                Point2D(cx + halfBody, armholeStartCm),
+                "${f1(bodyWidthCm)} см ($bodyWidthSts п.)",
+            )
+        )
+        highlights[MeasurementField.HEM_WIDTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx - halfHem, 0.0),
+                Point2D(cx + halfHem, 0.0),
+                "${f1(hemWidthCm)} см ($hemWidthSts п.)",
+            )
+        )
+        if (m.useWaistShaping) {
+            val waistHalfCm = (m.waistCircumferenceCm / 2.0) / 2.0
+            val waistY = (hemHeightCm + armholeStartCm) / 2.0
+            highlights[MeasurementField.WAIST_WIDTH] = listOf(
+                HighlightOverlay.Segment(
+                    Point2D(cx - waistHalfCm, waistY),
+                    Point2D(cx + waistHalfCm, waistY),
+                    "${f1(m.waistCircumferenceCm / 2.0)} см",
+                )
+            )
+        }
+        highlights[MeasurementField.TOTAL_LENGTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx, 0.0),
+                Point2D(cx, totalHeightCm),
+                "${f1(totalHeightCm)} см ($totalRows р.)",
+            )
+        )
+        highlights[MeasurementField.HEM_RIB_HEIGHT] = listOf(
+            HighlightOverlay.Band(
+                cx - halfHem,
+                0.0,
+                cx + halfHem,
+                hemHeightCm,
+                "Резинка ${f1(hemHeightCm)} см ($hemRibRows р.)",
+            )
+        )
+        highlights[MeasurementField.ARMHOLE_DEPTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx + halfBody, armholeStartCm),
+                Point2D(cx + halfBody, totalHeightCm),
+                "Пройма ${f1(m.armholeDepthCm)} см ($armholeRows р.)",
+            )
+        )
+        if (construction != ConstructionType.RAGLAN) {
+            highlights[MeasurementField.SHOULDER_WIDTH] = listOf(
+                HighlightOverlay.Segment(
+                    Point2D(cx - topHalfWidth, shoulderOuterY),
+                    Point2D(cx - halfNeck, totalHeightCm),
+                    "${f1(shoulderStsPerSide / pp)} см ($shoulderStsPerSide п.)",
+                ),
+                HighlightOverlay.Segment(
+                    Point2D(cx + halfNeck, totalHeightCm),
+                    Point2D(cx + topHalfWidth, shoulderOuterY),
+                    "${f1(shoulderStsPerSide / pp)} см",
+                ),
+            )
+            highlights[MeasurementField.SHOULDER_SLOPE] = listOf(
+                HighlightOverlay.Band(
+                    cx - topHalfWidth,
+                    shoulderOuterY,
+                    cx - halfNeck,
+                    totalHeightCm,
+                    "Скос ${f1(shoulderSlopeCm)} см ($shoulderSlopeRows р.)",
+                ),
+                HighlightOverlay.Band(
+                    cx + halfNeck,
+                    shoulderOuterY,
+                    cx + topHalfWidth,
+                    totalHeightCm,
+                    "${f1(shoulderSlopeCm)} см",
+                ),
+            )
+        }
+        highlights[MeasurementField.NECK_WIDTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx - halfNeck, totalHeightCm),
+                Point2D(cx + halfNeck, totalHeightCm),
+                "${f1(neckWidthCm)} см ($neckWidthSts п.)",
+            )
+        )
+        val depthField = if (isFront) MeasurementField.FRONT_NECK_DEPTH else MeasurementField.BACK_NECK_DEPTH
+        highlights[depthField] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx, totalHeightCm),
+                Point2D(cx, neckStartY),
+                "${f1(actualNeckDepthCm)} см ($neckDepthRows р.)",
+            )
+        )
+
         return PiecePattern(
             id = id,
             title = title,
@@ -800,6 +897,7 @@ object PatternCalculator {
             rowTable = rowTable,
             checkpoints = checkpoints,
             summaryNotes = notes,
+            highlightTargets = highlights,
         )
     }
 
@@ -813,9 +911,21 @@ object PatternCalculator {
         formulas: MutableList<FormulaEntry>,
     ): PiecePattern {
         val cuffSts = roundToEven(m.wristCircumferenceCm * pp, 16)
-        val upperArmSts = roundToEven(m.upperArmCircumferenceCm * pp, cuffSts + 4)
+        val upperArmWithEaseCm = (m.upperArmCircumferenceCm + m.sleeveEaseCm).coerceAtLeast(m.wristCircumferenceCm + 2.0)
+        val upperArmSts = roundToEven(upperArmWithEaseCm * pp, cuffSts + 4)
         val cuffRows = roundToEvenRows(m.cuffRibHeightCm * pr, 2)
         val totalSleeveRows = roundToEvenRows(m.sleeveLengthCm * pr, 20)
+
+        formulas.add(
+            FormulaEntry(
+                category = "Рукав",
+                title = "Ширина рукава вверху (свобода облегания)",
+                symbolicFormula = "Ш_рукава = (Обхват_бицепса + Свобода_рукава) × Пп",
+                substitutedFormula = "(${f1(m.upperArmCircumferenceCm)} + ${f1(m.sleeveEaseCm)}) × ${f2(pp)}",
+                resultText = "${f1(upperArmWithEaseCm)} см = $upperArmSts п.",
+                note = "Свобода рукава: ${if (m.sleeveEaseCm >= 0) "+" else ""}${f1(m.sleeveEaseCm)} см",
+            )
+        )
 
         val capRows = when (construction) {
             ConstructionType.SET_IN -> roundToEvenRows(m.sleeveCapHeightCm * pr, 8).coerceAtMost(totalSleeveRows - cuffRows - 4)
@@ -1078,6 +1188,47 @@ object PatternCalculator {
             )
         }
 
+        val sleeveHighlights = mutableMapOf<MeasurementField, List<HighlightOverlay>>()
+        sleeveHighlights[MeasurementField.SLEEVE_LENGTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx, 0.0),
+                Point2D(cx, totalHeightCm),
+                "${f1(totalHeightCm)} см ($totalSleeveRows р.)",
+            )
+        )
+        sleeveHighlights[MeasurementField.CUFF_RIB_HEIGHT] = listOf(
+            HighlightOverlay.Band(
+                cx - halfCuff,
+                0.0,
+                cx + halfCuff,
+                cuffHeightCm,
+                "Манжета ${f1(cuffHeightCm)} см ($cuffRows р.)",
+            )
+        )
+        sleeveHighlights[MeasurementField.WRIST_WIDTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx - halfCuff, 0.0),
+                Point2D(cx + halfCuff, 0.0),
+                "${f1(cuffWidthCm)} см ($cuffSts п.)",
+            )
+        )
+        sleeveHighlights[MeasurementField.UPPER_ARM_WIDTH] = listOf(
+            HighlightOverlay.Segment(
+                Point2D(cx - halfUpper, capStartHeightCm),
+                Point2D(cx + halfUpper, capStartHeightCm),
+                "${f1(upperWidthCm)} см ($upperArmSts п.)",
+            )
+        )
+        if (capRows > 0) {
+            sleeveHighlights[MeasurementField.SLEEVE_CAP_HEIGHT] = listOf(
+                HighlightOverlay.Segment(
+                    Point2D(cx, capStartHeightCm),
+                    Point2D(cx, totalHeightCm),
+                    "Окат ${f1(totalHeightCm - capStartHeightCm)} см ($capRows р.)",
+                )
+            )
+        }
+
         return PiecePattern(
             id = "sleeve",
             title = "Рукав",
@@ -1097,9 +1248,10 @@ object PatternCalculator {
             summaryNotes = listOf(
                 "Связать 2 симметричные детали",
                 "Набор манжеты: $cuffSts п. (${formatNeedleRange(cuffSts)})",
-                "Макс. ширина вверху: $upperArmSts п. (${f1(upperWidthCm)} см)",
+                "Макс. ширина вверху: $upperArmSts п. (${f1(upperWidthCm)} см, бицепс + свобода ${f1(m.sleeveEaseCm)} см)",
                 if (capRows > 0) "Высота оката/реглана: $capRows р. (${f1(capRows / pr)} см)" else "Прямой верх без оката",
             ),
+            highlightTargets = sleeveHighlights,
         )
     }
 
@@ -1191,6 +1343,12 @@ object PatternCalculator {
                 "Периметр горловины: ~${f1(neckPerimeterCm)} см",
                 "Петли стойки: $collarSts п., высота $collarRows р.",
             ),
+            highlightTargets = mapOf(
+                MeasurementField.COLLAR_HEIGHT to listOf(
+                    HighlightOverlay.Band(0.0, 0.0, widthCm, heightCm, "${f1(heightCm)} см ($collarRows р.)"),
+                    HighlightOverlay.Segment(Point2D(widthCm / 2.0, 0.0), Point2D(widthCm / 2.0, heightCm), "${f1(heightCm)} см"),
+                )
+            ),
         )
     }
 
@@ -1273,7 +1431,8 @@ object PatternCalculator {
         sleeveLengthCm = m.sleeveLengthCm.coerceIn(20.0, 90.0),
         cuffRibHeightCm = m.cuffRibHeightCm.coerceIn(1.0, 18.0),
         wristCircumferenceCm = m.wristCircumferenceCm.coerceIn(10.0, 45.0),
-        upperArmCircumferenceCm = m.upperArmCircumferenceCm.coerceIn(18.0, 70.0),
+        upperArmCircumferenceCm = m.upperArmCircumferenceCm.coerceIn(16.0, 65.0),
+        sleeveEaseCm = m.sleeveEaseCm.coerceIn(-6.0, 24.0),
         sleeveCapHeightCm = m.sleeveCapHeightCm.coerceIn(6.0, 26.0),
     )
 
@@ -1328,6 +1487,15 @@ object PatternCalculator {
                     severity = WarningSeverity.INFO,
                     title = "Крупная пряжа",
                     message = "Низкая плотность (${f2(pp)} п/см × ${f2(pr)} р/см) — проверьте точность замера образца.",
+                )
+            )
+        }
+        if (m.sleeveEaseCm < 0) {
+            list.add(
+                FitValidationWarning(
+                    severity = WarningSeverity.INFO,
+                    title = "Отрицательная свобода рукава",
+                    message = "Рукав будет плотно облегать руку (${f1(m.sleeveEaseCm)} см). Убедитесь в эластичности узора.",
                 )
             )
         }

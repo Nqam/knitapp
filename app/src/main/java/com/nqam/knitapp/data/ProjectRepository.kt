@@ -91,6 +91,15 @@ class ProjectRepository(private val context: Context) {
         persist(nonEmpty)
     }
 
+    suspend fun importProject(project: SweaterProject): SweaterProject = withContext(Dispatchers.IO) {
+        val imported = project.copy(
+            id = UUID.randomUUID().toString(),
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        saveProject(imported)
+        imported
+    }
+
     private fun persist(list: List<SweaterProject>) {
         runCatching {
             file.writeText(json.encodeToString(list))

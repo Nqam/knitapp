@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +47,8 @@ fun ProjectsScreen(
     activeProjectId: String,
     layoutInfo: AdaptiveLayoutInfo,
     onOpenProject: () -> Unit,
+    onSaveProjectFile: (SweaterProject) -> Unit = {},
+    onOpenProjectFile: () -> Unit = {},
 ) {
     val formatter = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
     val columns = when (layoutInfo.layoutClass) {
@@ -66,6 +70,12 @@ fun ProjectsScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Мои проекты выкроек", style = MaterialTheme.typography.headlineMedium)
                 Text("Сохраняются локально на устройстве", style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onOpenProjectFile) {
+                Icon(Icons.Default.FileOpen, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Открыть файл")
             }
             Spacer(Modifier.width(8.dp))
             Button(
@@ -158,6 +168,9 @@ fun ProjectsScreen(
                                 Text("Открыть")
                             }
                             Spacer(Modifier.width(6.dp))
+                            IconButton(onClick = { onSaveProjectFile(proj) }) {
+                                Icon(Icons.Default.Save, contentDescription = "Сохранить в файл")
+                            }
                             IconButton(onClick = { viewModel.duplicateProject(proj) }) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = "Дублировать")
                             }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -46,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nqam.knitapp.data.ProjectFileCodec
+import com.nqam.knitapp.domain.model.SweaterProject
 import com.nqam.knitapp.ui.adaptive.AdaptiveLayoutInfo
 import com.nqam.knitapp.ui.viewmodel.MainViewModel
 import com.nqam.knitapp.ui.viewmodel.PdfUiState
@@ -71,8 +74,10 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val showStartupUpdate by viewModel.showStartupUpdateDialog.collectAsStateWithLifecycle()
     val pdfState by viewModel.pdfState.collectAsStateWithLifecycle()
+    val projectFileMessage by viewModel.projectFileMessage.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(AppTab.DESIGNER) }
+    var projectPendingSave by remember { mutableStateOf<SweaterProject?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val savePdfLauncher = rememberLauncherForActivityResult(
@@ -80,6 +85,34 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
     ) { uri ->
         if (uri != null) {
             viewModel.savePdfToUserUri(uri)
+        }
+    }
+
+    val saveProjectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val target = projectPendingSave
+        projectPendingSave = null
+        if (uri != null && target != null) {
+            viewModel.exportProjectToUri(target, uri)
+        }
+    }
+
+    val openProjectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importProjectFromUri(uri) {
+                currentTab = AppTab.DESIGNER
+            }
+        }
+    }
+
+    LaunchedEffect(projectFileMessage) {
+        val msg = projectFileMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearProjectFileMessage()
         }
     }
 
@@ -215,7 +248,8 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
             ) {
                 if (layoutInfo.isTabletLandscape) {
                     NavigationRail(
@@ -243,6 +277,13 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                             layoutInfo = layoutInfo,
                             onExportPdf = { viewModel.exportPdf() },
                             onOpenFullBlueprint = { currentTab = AppTab.BLUEPRINT },
+                            onSaveProjectFile = {
+                                projectPendingSave = pattern.project
+                                saveProjectLauncher.launch(ProjectFileCodec.suggestedFileName(pattern.project))
+                            },
+                            onOpenProjectFile = {
+                                openProjectLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                         )
                         AppTab.BLUEPRINT -> BlueprintScreen(
                             viewModel = viewModel,
@@ -264,6 +305,13 @@ fun KnitAppScaffold(viewModel: MainViewModel) {
                             activeProjectId = pattern.project.id,
                             layoutInfo = layoutInfo,
                             onOpenProject = { currentTab = AppTab.DESIGNER },
+                            onSaveProjectFile = { proj ->
+                                projectPendingSave = proj
+                                saveProjectLauncher.launch(ProjectFileCodec.suggestedFileName(proj))
+                            },
+                            onOpenProjectFile = {
+                                openProjectLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             viewModel = viewModel,

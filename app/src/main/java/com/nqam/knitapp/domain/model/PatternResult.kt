@@ -27,6 +27,12 @@ data class Point2D(
     val yRows: Int = 0,
 )
 
+sealed interface HighlightOverlay {
+    data class Segment(val start: Point2D, val end: Point2D, val label: String) : HighlightOverlay
+    data class Polyline(val points: List<Point2D>, val label: String) : HighlightOverlay
+    data class Band(val x1Cm: Double, val y1Cm: Double, val x2Cm: Double, val y2Cm: Double, val label: String) : HighlightOverlay
+}
+
 data class DimensionAnnotation(
     val start: Point2D,
     val end: Point2D,
@@ -101,6 +107,7 @@ data class PiecePattern(
     val rowTable: List<RowInstruction>,
     val checkpoints: List<ControlCheckpoint>,
     val summaryNotes: List<String>,
+    val highlightTargets: Map<MeasurementField, List<HighlightOverlay>> = emptyMap(),
 )
 
 data class CalculatedPattern(

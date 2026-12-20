@@ -23,7 +23,8 @@ object SizePresets {
             sleeveLengthCm = 57.0,
             cuffRibHeightCm = 5.0,
             wristCircumferenceCm = 18.0,
-            upperArmCircumferenceCm = 32.0,
+            upperArmCircumferenceCm = 27.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 13.0,
         )
         SizePreset.S -> BodyMeasurements(
@@ -43,7 +44,8 @@ object SizePresets {
             sleeveLengthCm = 58.5,
             cuffRibHeightCm = 5.0,
             wristCircumferenceCm = 19.0,
-            upperArmCircumferenceCm = 34.0,
+            upperArmCircumferenceCm = 29.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 13.5,
         )
         SizePreset.M -> BodyMeasurements(
@@ -63,7 +65,8 @@ object SizePresets {
             sleeveLengthCm = 60.0,
             cuffRibHeightCm = 5.0,
             wristCircumferenceCm = 20.0,
-            upperArmCircumferenceCm = 36.0,
+            upperArmCircumferenceCm = 31.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 14.0,
         )
         SizePreset.L -> BodyMeasurements(
@@ -83,7 +86,8 @@ object SizePresets {
             sleeveLengthCm = 62.0,
             cuffRibHeightCm = 5.5,
             wristCircumferenceCm = 21.0,
-            upperArmCircumferenceCm = 39.0,
+            upperArmCircumferenceCm = 34.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 15.0,
         )
         SizePreset.XL -> BodyMeasurements(
@@ -103,7 +107,8 @@ object SizePresets {
             sleeveLengthCm = 63.5,
             cuffRibHeightCm = 6.0,
             wristCircumferenceCm = 22.0,
-            upperArmCircumferenceCm = 42.0,
+            upperArmCircumferenceCm = 37.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 15.5,
         )
         SizePreset.XXL -> BodyMeasurements(
@@ -123,7 +128,8 @@ object SizePresets {
             sleeveLengthCm = 65.0,
             cuffRibHeightCm = 6.0,
             wristCircumferenceCm = 23.0,
-            upperArmCircumferenceCm = 44.0,
+            upperArmCircumferenceCm = 39.0,
+            sleeveEaseCm = 5.0,
             sleeveCapHeightCm = 16.0,
         )
         SizePreset.CUSTOM -> BodyMeasurements()

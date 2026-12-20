@@ -11,6 +11,8 @@ import com.nqam.knitapp.domain.model.AnnotationOrientation
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DimensionAnnotation
 import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.HighlightOverlay
+import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.PiecePattern
 import kotlin.math.max
 import kotlin.math.min
@@ -91,6 +93,7 @@ object PatternDrawingRenderer {
         unitMode: DrawingUnitMode,
         showGrid: Boolean,
         textScale: Float = 1f,
+        highlightedField: MeasurementField? = null,
     ) {
         val colors = themeColorsFor(style)
         val bgPaint = Paint().apply { color = colors.background }
@@ -138,6 +141,7 @@ object PatternDrawingRenderer {
                 forcedPxPerCm = uniformPxPerCm,
                 drawBackground = false,
                 textScale = textScale,
+                highlightedField = highlightedField,
             )
         }
     }
@@ -152,6 +156,7 @@ object PatternDrawingRenderer {
         forcedPxPerCm: Float? = null,
         drawBackground: Boolean = true,
         textScale: Float = 1f,
+        highlightedField: MeasurementField? = null,
     ) {
         val colors = themeColorsFor(style)
         if (drawBackground) {
@@ -179,14 +184,15 @@ object PatternDrawingRenderer {
         fun toScreenY(yCm: Double): Float = originBottomY - (yCm.toFloat() * pxPerCm)
 
         // Optional 5cm / 1cm grid
-        if (showGrid) {
+        if (showGrid || highlightedField == MeasurementField.GAUGE) {
+            val isGaugeHighlight = highlightedField == MeasurementField.GAUGE
             val minorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.gridMinor
-                strokeWidth = 1f
+                color = if (isGaugeHighlight) Color.parseColor("#66FF6D00") else colors.gridMinor
+                strokeWidth = if (isGaugeHighlight) 1.6f else 1f
             }
             val majorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.gridMajor
-                strokeWidth = 1.5f
+                color = if (isGaugeHighlight) Color.parseColor("#CCFF6D00") else colors.gridMajor
+                strokeWidth = if (isGaugeHighlight) 2.2f else 1.5f
             }
             val stepCm = if (pxPerCm >= 8f) 2 else 5
             var x = 0
@@ -341,6 +347,97 @@ object PatternDrawingRenderer {
                     canvas.rotate(-90f, lx, (y1 + y2) / 2f)
                     drawDimensionPill(canvas, lx, (y1 + y2) / 2f, label, labelPaint, labelBgPaint, dimLinePaint)
                     canvas.restore()
+                }
+            }
+        }
+
+        // Real-time field highlight overlays
+        val overlays = highlightedField?.let { piece.highlightTargets[it] }.orEmpty()
+        if (overlays.isNotEmpty()) {
+            val haloColor = Color.parseColor("#55FF6D00")
+            val accentColor = Color.parseColor("#FF5722")
+            val bandFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#38FF9800")
+                this.style = Paint.Style.FILL
+            }
+            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = haloColor
+                this.style = Paint.Style.STROKE
+                strokeWidth = 11f * effectiveScale
+                strokeCap = Paint.Cap.ROUND
+            }
+            val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                this.style = Paint.Style.STROKE
+                strokeWidth = 3.6f * effectiveScale
+                strokeCap = Paint.Cap.ROUND
+            }
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                this.style = Paint.Style.FILL
+            }
+            val calloutBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#FF5722")
+                this.style = Paint.Style.FILL
+            }
+            val calloutText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 11f * effectiveScale
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+
+            for (ov in overlays) {
+                when (ov) {
+                    is HighlightOverlay.Segment -> {
+                        val sx1 = toScreenX(ov.start.xCm)
+                        val sy1 = toScreenY(ov.start.yCm)
+                        val sx2 = toScreenX(ov.end.xCm)
+                        val sy2 = toScreenY(ov.end.yCm)
+                        canvas.drawLine(sx1, sy1, sx2, sy2, haloPaint)
+                        canvas.drawLine(sx1, sy1, sx2, sy2, accentPaint)
+                        canvas.drawCircle(sx1, sy1, 4.5f * effectiveScale, dotPaint)
+                        canvas.drawCircle(sx2, sy2, 4.5f * effectiveScale, dotPaint)
+                        drawDimensionPill(
+                            canvas,
+                            (sx1 + sx2) / 2f,
+                            (sy1 + sy2) / 2f,
+                            ov.label,
+                            calloutText,
+                            calloutBg,
+                            calloutBg,
+                        )
+                    }
+                    is HighlightOverlay.Polyline -> {
+                        if (ov.points.size >= 2) {
+                            val p = Path()
+                            ov.points.forEachIndexed { idx, pt ->
+                                val sx = toScreenX(pt.xCm)
+                                val sy = toScreenY(pt.yCm)
+                                if (idx == 0) p.moveTo(sx, sy) else p.lineTo(sx, sy)
+                            }
+                            canvas.drawPath(p, haloPaint)
+                            canvas.drawPath(p, accentPaint)
+                        }
+                    }
+                    is HighlightOverlay.Band -> {
+                        val left = min(toScreenX(ov.x1Cm), toScreenX(ov.x2Cm))
+                        val right = max(toScreenX(ov.x1Cm), toScreenX(ov.x2Cm))
+                        val top = min(toScreenY(ov.y1Cm), toScreenY(ov.y2Cm))
+                        val bottom = max(toScreenY(ov.y1Cm), toScreenY(ov.y2Cm))
+                        val r = RectF(left, top, right, bottom)
+                        canvas.drawRect(r, bandFill)
+                        canvas.drawRect(r, accentPaint)
+                        drawDimensionPill(
+                            canvas,
+                            r.centerX(),
+                            r.centerY(),
+                            ov.label,
+                            calloutText,
+                            calloutBg,
+                            calloutBg,
+                        )
+                    }
                 }
             }
         }

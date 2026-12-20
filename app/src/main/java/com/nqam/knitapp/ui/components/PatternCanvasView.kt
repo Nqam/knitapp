@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DrawingUnitMode
+import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.PiecePattern
 import com.nqam.knitapp.drawing.BlueprintStyle
 import com.nqam.knitapp.drawing.PatternDrawingRenderer
@@ -47,6 +48,7 @@ fun PatternCanvasView(
     unitMode: DrawingUnitMode,
     showGrid: Boolean,
     modifier: Modifier = Modifier,
+    highlightedField: MeasurementField? = null,
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -87,6 +89,7 @@ fun PatternCanvasView(
                         unitMode = unitMode,
                         showGrid = showGrid,
                         textScale = textScale,
+                        highlightedField = highlightedField,
                     )
                 } else {
                     PatternDrawingRenderer.drawSinglePiece(
@@ -97,9 +100,28 @@ fun PatternCanvasView(
                         unitMode = unitMode,
                         showGrid = showGrid,
                         textScale = textScale,
+                        highlightedField = highlightedField,
                     )
                 }
                 nativeCanvas.restore()
+            }
+        }
+
+        if (highlightedField != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                tonalElevation = 4.dp,
+            ) {
+                Text(
+                    text = "Подсветка: ${highlightedField.titleRu}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
             }
         }
 

@@ -98,9 +98,34 @@ data class BodyMeasurements(
     val sleeveLengthCm: Double = 60.0,
     val cuffRibHeightCm: Double = 5.0,
     val wristCircumferenceCm: Double = 20.0,
-    val upperArmCircumferenceCm: Double = 36.0,
+    val upperArmCircumferenceCm: Double = 31.0,
+    val sleeveEaseCm: Double = 5.0,
     val sleeveCapHeightCm: Double = 14.0,
 )
+
+enum class MeasurementField(
+    val titleRu: String,
+    val hintRu: String = "",
+) {
+    GAUGE("Плотность вязания (Пп × Пр)", "Число петель и рядов в 1 см после ВТО"),
+    CHEST_WIDTH("Обхват груди и свобода", "(Ог + Пр_об) / 2 — ширина спинки и переда"),
+    HEM_WIDTH("Обхват низа", "Ширина по нижнему краю (резинка)"),
+    WAIST_WIDTH("Обхват талии", "Ширина полотна на уровне талии"),
+    TOTAL_LENGTH("Общая длина изделия", "Высота от нижнего края до вершины плеча"),
+    HEM_RIB_HEIGHT("Высота резинки низа", "Нижняя планка / резинка"),
+    ARMHOLE_DEPTH("Глубина проймы", "Высота выреза под рукав от подреза до плеча"),
+    SHOULDER_WIDTH("Ширина плеча", "Длина плечевого шва одной стороны"),
+    SHOULDER_SLOPE("Скос плеча", "Перепад высоты плеча от проймы к горловине"),
+    NECK_WIDTH("Ширина горловины", "Общая ширина выреза между плечами"),
+    FRONT_NECK_DEPTH("Глубина горловины переда", "Глубина выреза от линии плеча вниз"),
+    BACK_NECK_DEPTH("Росток спинки", "Углубление горловины спинки"),
+    COLLAR_HEIGHT("Высота стойки воротника", "Высота воротника-гольф / стойки"),
+    SLEEVE_LENGTH("Длина рукава", "Полная длина от манжеты до вершины оката"),
+    CUFF_RIB_HEIGHT("Высота манжеты", "Нижняя резинка рукава"),
+    WRIST_WIDTH("Обхват запястья", "Ширина рукава по манжете"),
+    UPPER_ARM_WIDTH("Обхват бицепса + свобода рукава", "Ширина рукава в самой широкой верхней части"),
+    SLEEVE_CAP_HEIGHT("Высота оката рукава", "Верхняя закругленная часть втачного рукава"),
+}
 
 @Serializable
 data class SweaterProject(

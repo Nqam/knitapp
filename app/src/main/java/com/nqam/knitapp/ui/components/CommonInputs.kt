@@ -1,6 +1,7 @@
 package com.nqam.knitapp.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -31,8 +35,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nqam.knitapp.domain.model.NecklineType
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DecimalInputField(
     label: String,
@@ -42,6 +49,7 @@ fun DecimalInputField(
     modifier: Modifier = Modifier,
     decimals: Int = 1,
     allowNegative: Boolean = false,
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
     val formatted = remember(value, decimals) {
         String.format(Locale.US, "%.${decimals}f", value).trimEnd('0').trimEnd('.')
@@ -49,6 +57,8 @@ fun DecimalInputField(
     }
     var text by remember { mutableStateOf(formatted) }
     var isFocused by remember { mutableStateOf(false) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(value, isFocused) {
         if (!isFocused) {
@@ -72,9 +82,18 @@ fun DecimalInputField(
         suffix = { Text(suffix) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier.onFocusChanged { focusState ->
-            isFocused = focusState.isFocused
-        },
+        modifier = modifier
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .onFocusChanged { focusState ->
+                isFocused = focusState.isFocused
+                onFocusChange(focusState.isFocused)
+                if (focusState.isFocused) {
+                    scope.launch {
+                        delay(180)
+                        bringIntoViewRequester.bringIntoView()
+                    }
+                }
+            },
     )
 }
 
