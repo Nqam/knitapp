@@ -79,4 +79,17 @@ class ProjectFileCodecTest {
         assertEquals(GarmentGender.MALE, decoded.gender)
         assertEquals(SizePreset.XXXXL, decoded.sizePreset)
     }
+
+    @Test
+    fun `encode omits warnings section when project has zero warnings`() {
+        val cleanProject = SweaterProject(
+            id = "clean-m",
+            name = "Чистый проект M",
+            gender = GarmentGender.FEMALE,
+            sizePreset = SizePreset.M,
+            measurements = SizePresets.measurementsFor(SizePreset.M, GarmentGender.FEMALE),
+        )
+        val encoded = ProjectFileCodec.encodeProject(cleanProject)
+        assertTrue(!encoded.contains("\"warnings\""))
+    }
 }

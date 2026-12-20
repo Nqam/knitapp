@@ -14,6 +14,7 @@ import com.nqam.knitapp.domain.model.PiecePattern
 import com.nqam.knitapp.domain.model.SizePreset
 import com.nqam.knitapp.domain.model.WarningSeverity
 import com.nqam.knitapp.drawing.BlueprintStyle
+import com.nqam.knitapp.drawing.PatternDrawingLayout
 import com.nqam.knitapp.drawing.PatternDrawingRenderer
 import java.io.File
 import java.io.FileOutputStream
@@ -27,9 +28,44 @@ object PatternPdfGenerator {
     private const val PAGE_W = 595 // A4 width in pt (72 dpi)
     private const val PAGE_H = 842 // A4 height in pt
     private const val MARGIN = 36f
+    internal const val PDF_DRAWING_TEXT_SCALE = 0.68f
 
     private fun f1(v: Double): String = String.format(Locale.US, "%.1f", v)
     private fun f2(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    internal fun shouldIncludeWarningsSection(pattern: CalculatedPattern): Boolean =
+        pattern.warnings.isNotEmpty()
+
+    internal fun summaryTableHeaders(mode: KnittingMode): List<String> =
+        if (mode == KnittingMode.HAND) {
+            listOf("Деталь", "Кол-во", "Набор", "Макс. п.", "Ряды", "Размер (см)")
+        } else {
+            listOf("Деталь", "Кол-во", "Набор", "Макс. п.", "Ряды", "Иглы (Л—П)", "Размер (см)")
+        }
+
+    internal fun rowTableHeaders(mode: KnittingMode): List<String> =
+        if (mode == KnittingMode.HAND) {
+            listOf("✓", "Ряд", "Выс. см", "Петли", "Действие / контроль")
+        } else {
+            listOf("✓", "Ряд", "Выс. см", "Петли", "Иглы (Л—П)", "Действие / контроль")
+        }
+
+    internal fun abbreviationsLegendText(mode: KnittingMode): String =
+        if (mode == KnittingMode.HAND) {
+            "Пп — петель в 1 см; Пр — рядов в 1 см; Ог — обхват груди; Пр_об — свобода облегания; " +
+                "п. — петли; р. — ряды; ВТО — влажно-тепловая обработка."
+        } else {
+            "Пп — петель в 1 см; Пр — рядов в 1 см; Ог — обхват груди; Пр_об — свобода облегания; " +
+                "п. — петли; р. — ряды; Л—0—П — иглы от центра 0 на машине; ЧВ — частичное вязание; " +
+                "ПНП — переднее нерабочее положение игл; ВТО — влажно-тепловая обработка."
+        }
+
+    internal fun pieceHeaderSubtitle(piece: PiecePattern, mode: KnittingMode): String =
+        if (mode == KnittingMode.HAND) {
+            "Набор: ${piece.castOnStitches} п.  |  Всего: ${piece.totalRows} р."
+        } else {
+            "Набор: ${piece.castOnStitches} п. (${piece.castOnNeedles})  |  Всего: ${piece.totalRows} р."
+        }
 
     fun generateToCacheFile(context: Context, pattern: CalculatedPattern): File {
         val dir = File(context.cacheDir, "pdfs").apply { mkdirs() }
@@ -56,18 +92,24 @@ object PatternPdfGenerator {
             pageNum++
         }
 
-        // 2. Dedicated Warnings & Fit Recommendations Section (always included in pattern file)
-        pageNum = drawWarningsPages(doc, pattern, pageNum)
+        // 2. Dedicated Warnings & Fit Recommendations Section (ONLY when warnings exist)
+        if (shouldIncludeWarningsSection(pattern)) {
+            pageNum = drawWarningsPages(doc, pattern, pageNum)
+        }
 
         // 3..N Technical Schematics: one full A4 page per piece with uniform physical scale
         val mainPieces = pattern.pieces.filter { it.id != "collar" }
-        val areaTop = MARGIN + 48f
-        val areaBottom = PAGE_H - 40f
-        val availW = (PAGE_W - 2 * MARGIN) - 152f
-        val availH = (areaBottom - areaTop) - 130f
-        val maxMainW = mainPieces.maxOfOrNull { it.maxWidthCm }?.toFloat()?.coerceAtLeast(10f) ?: 50f
-        val maxMainH = mainPieces.maxOfOrNull { it.maxHeightCm }?.toFloat()?.coerceAtLeast(10f) ?: 60f
-        val uniformPxPerCm = kotlin.math.min(availW / maxMainW, availH / maxMainH)
+        val rectW = (PAGE_W - 2 * MARGIN)
+        val rectH = (PAGE_H - 40f) - (MARGIN + 48f)
+        val maxMainW = mainPieces.maxOfOrNull { it.maxWidthCm }?.coerceAtLeast(10.0) ?: 50.0
+        val maxMainH = mainPieces.maxOfOrNull { it.maxHeightCm }?.coerceAtLeast(10.0) ?: 60.0
+        val uniformPxPerCm = PatternDrawingLayout.computeUniformPxPerCm(
+            boundsW = rectW,
+            boundsH = rectH,
+            maxPieceW = maxMainW,
+            maxPieceH = maxMainH,
+            textScale = PDF_DRAWING_TEXT_SCALE,
+        )
 
         for (piece in pattern.pieces) {
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
@@ -83,10 +125,10 @@ object PatternPdfGenerator {
             pageNum++
         }
 
-        // 4. Formulas Page(s)
+        // Formulas Page(s)
         pageNum = drawFormulasPages(doc, pattern, pageNum)
 
-        // 5. Piece-by-piece Instructions & Control Tables
+        // Piece-by-piece Instructions & Control Tables
         for (piece in pattern.pieces) {
             pageNum = drawPieceInstructionPages(doc, pattern, piece, pageNum)
         }
@@ -127,6 +169,8 @@ object PatternPdfGenerator {
     private fun drawPassportPage(canvas: Canvas, pattern: CalculatedPattern, pageNum: Int) {
         val proj = pattern.project
         val m = proj.measurements
+        val mode = proj.knittingMode
+        val includeMachine = mode != KnittingMode.HAND
         val dateStr = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())
 
         val sizeLabel = if (proj.sizePreset != SizePreset.CUSTOM) {
@@ -137,7 +181,7 @@ object PatternPdfGenerator {
         drawHeader(
             canvas,
             "Выкройка свитера: ${proj.name}",
-            "Дата: $dateStr  |  ${proj.gender.titleRu}, $sizeLabel  |  ${proj.construction.titleRu}  |  ${proj.neckline.titleRu}  |  ${proj.knittingMode.shortRu}",
+            "Дата: $dateStr  |  ${proj.gender.titleRu}, $sizeLabel  |  ${proj.construction.titleRu}  |  ${proj.neckline.titleRu}  |  ${mode.shortRu}",
         )
 
         var y = MARGIN + 54f
@@ -210,26 +254,41 @@ object PatternPdfGenerator {
         canvas.drawText("Сводная таблица деталей", MARGIN, y, sectionPaint)
         y += 12f
 
-        val headers = listOf("Деталь", "Кол-во", "Набор", "Макс. п.", "Ряды", "Иглы (Л—П)", "Размер (см)")
-        val colWidths = floatArrayOf(100f, 45f, 52f, 52f, 50f, 118f, 106f)
+        val headers = summaryTableHeaders(mode)
+        val colWidths = if (includeMachine) {
+            floatArrayOf(100f, 45f, 52f, 52f, 50f, 118f, 106f)
+        } else {
+            floatArrayOf(116f, 50f, 70f, 72f, 65f, 150f)
+        }
         drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
         y += 20f
 
         for (piece in pattern.pieces) {
-            val row = listOf(
-                piece.title,
-                "${piece.quantity}",
-                "${piece.castOnStitches} п.",
-                "${piece.maxStitches} п.",
-                "${piece.totalRows} р.",
-                piece.castOnNeedles,
-                "${f1(piece.maxWidthCm)} × ${f1(piece.maxHeightCm)}",
-            )
+            val row = if (includeMachine) {
+                listOf(
+                    piece.title,
+                    "${piece.quantity}",
+                    "${piece.castOnStitches} п.",
+                    "${piece.maxStitches} п.",
+                    "${piece.totalRows} р.",
+                    piece.castOnNeedles,
+                    "${f1(piece.maxWidthCm)} × ${f1(piece.maxHeightCm)}",
+                )
+            } else {
+                listOf(
+                    piece.title,
+                    "${piece.quantity}",
+                    "${piece.castOnStitches} п.",
+                    "${piece.maxStitches} п.",
+                    "${piece.totalRows} р.",
+                    "${f1(piece.maxWidthCm)} × ${f1(piece.maxHeightCm)}",
+                )
+            }
             drawTableRow(canvas, MARGIN, y, colWidths, row, isHeader = false)
             y += 18f
         }
 
-        // Fit summary & warnings
+        // Fit summary & optional warnings pointer
         y += 18f
         if (pattern.armholePerimeterCm != null && pattern.sleeveCapPerimeterCm != null) {
             val ease = pattern.sleeveCapPerimeterCm - pattern.armholePerimeterCm
@@ -246,14 +305,11 @@ object PatternPdfGenerator {
             y += nLines * 13f + 10f
         }
 
-        if (y < PAGE_H - 96f) {
+        if (shouldIncludeWarningsSection(pattern) && y < PAGE_H - 96f) {
             canvas.drawText("Предупреждения и рекомендации по посадке:", MARGIN, y, sectionPaint)
             y += 13f
-            val summaryMsg = if (pattern.warnings.isEmpty()) {
-                "Замечаний не выявлено — все мерки и пропорции соответствуют нормам (подробнее в разделе на стр. 2)."
-            } else {
-                "Выявлено предупреждений/советов: ${pattern.warnings.size}. Полный разбор с последствиями и рекомендациями см. в разделе «Предупреждения и рекомендации по посадке» (стр. 2)."
-            }
+            val summaryMsg = "Выявлено предупреждений/советов: ${pattern.warnings.size}. " +
+                "Полный разбор с последствиями и рекомендациями см. в разделе «Предупреждения и рекомендации по посадке» (стр. 2)."
             drawWrappedText(canvas, summaryMsg, MARGIN, y, PAGE_W - 2 * MARGIN, labelPaint, 11.5f)
         }
 
@@ -265,8 +321,7 @@ object PatternPdfGenerator {
         canvas.drawText("Сноска сокращений:", MARGIN, PAGE_H - 68f, sectionPaint.apply { textSize = 9.5f })
         drawWrappedText(
             canvas,
-            "Пп — петель в 1 см; Пр — рядов в 1 см; Ог — обхват груди; Пр_об — свобода облегания; п. — петли; р. — ряды; " +
-                "Л—0—П — иглы от центра 0 на машине; ЧВ — частичное вязание; ПНП — переднее нерабочее положение игл; ВТО — влажно-тепловая обработка.",
+            abbreviationsLegendText(mode),
             MARGIN,
             PAGE_H - 56f,
             PAGE_W - 2 * MARGIN,
@@ -314,25 +369,6 @@ object PatternPdfGenerator {
             color = Color.parseColor("#DDD6C8")
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
-        }
-
-        if (pattern.warnings.isEmpty()) {
-            val okBg = Paint().apply { color = Color.parseColor("#EDF7ED") }
-            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 54f), 6f, 6f, okBg)
-            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 54f), 6f, 6f, borderPaint)
-            canvas.drawText("Предупреждений по посадке нет", MARGIN + 10f, y + 20f, titlePaint)
-            drawWrappedText(
-                canvas,
-                "Все введенные мерки, прибавки и пропорции конструкции находятся в пределах стандартных норм.",
-                MARGIN + 10f,
-                y + 36f,
-                maxContentW,
-                bodyPaint,
-                12f,
-            )
-            drawFooter(canvas, pattern.project.name, pageNum)
-            doc.finishPage(page)
-            return pageNum + 1
         }
 
         for (w in pattern.warnings) {
@@ -433,7 +469,8 @@ object PatternPdfGenerator {
             showGrid = true,
             forcedPxPerCm = forcedPxPerCm,
             drawBackground = true,
-            textScale = 0.96f,
+            textScale = PDF_DRAWING_TEXT_SCALE,
+            showMachineNeedles = pattern.project.knittingMode != KnittingMode.HAND,
         )
         drawFooter(canvas, pattern.project.name, pageNum)
     }
@@ -505,11 +542,12 @@ object PatternPdfGenerator {
         var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
         var canvas = page.canvas
         val mode = pattern.project.knittingMode
+        val includeMachine = mode != KnittingMode.HAND
 
         drawHeader(
             canvas,
             "Руководство по вязанию: ${piece.title}" + if (piece.quantity > 1) " (×${piece.quantity})" else "",
-            "Набор: ${piece.castOnStitches} п. (${piece.castOnNeedles})  |  Всего: ${piece.totalRows} р.",
+            pieceHeaderSubtitle(piece, mode),
         )
 
         var y = MARGIN + 50f
@@ -549,8 +587,12 @@ object PatternPdfGenerator {
         canvas.drawText("Контрольная таблица по рядам:", MARGIN, y, sectionPaint)
         y += 12f
 
-        val colWidths = floatArrayOf(24f, 40f, 48f, 48f, 88f, 275f)
-        val headers = listOf("✓", "Ряд", "Выс. см", "Петли", "Иглы (Л—П)", "Действие / контроль")
+        val colWidths = if (includeMachine) {
+            floatArrayOf(24f, 40f, 48f, 48f, 88f, 275f)
+        } else {
+            floatArrayOf(24f, 44f, 52f, 54f, 349f)
+        }
+        val headers = rowTableHeaders(mode)
         drawTableRow(canvas, MARGIN, y, colWidths, headers, isHeader = true)
         y += 20f
 
@@ -560,15 +602,26 @@ object PatternPdfGenerator {
                 KnittingMode.MACHINE -> row.machineAction
                 KnittingMode.BOTH -> "${row.handAction} / ${row.machineAction}"
             }
-            val rowCells = listOf(
-                "[ ]",
-                "${row.rowNumber}",
-                f1(row.heightCm),
-                "${row.totalStitches}",
-                row.needleRange,
-                action,
-            )
-            val actionLines = measureWrappedLines(action, colWidths[5] - 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8f })
+            val rowCells = if (includeMachine) {
+                listOf(
+                    "[ ]",
+                    "${row.rowNumber}",
+                    f1(row.heightCm),
+                    "${row.totalStitches}",
+                    row.needleRange,
+                    action,
+                )
+            } else {
+                listOf(
+                    "[ ]",
+                    "${row.rowNumber}",
+                    f1(row.heightCm),
+                    "${row.totalStitches}",
+                    action,
+                )
+            }
+            val actionWidth = colWidths.last()
+            val actionLines = measureWrappedLines(action, actionWidth - 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 8f })
             val rowH = (actionLines * 10.5f + 7f).coerceAtLeast(17f)
             if (y + rowH > PAGE_H - 42f) {
                 drawFooter(canvas, pattern.project.name, pageNum)

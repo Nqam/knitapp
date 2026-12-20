@@ -23,7 +23,7 @@ data class KnitProjectFileEnvelope(
     val app: String = "KnitPattern Studio",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val project: SweaterProject,
-    val warnings: List<ExportedPatternWarning> = emptyList(),
+    val warnings: List<ExportedPatternWarning>? = null,
 )
 
 object ProjectFileCodec {
@@ -32,6 +32,7 @@ object ProjectFileCodec {
         prettyPrint = true
         ignoreUnknownKeys = true
         encodeDefaults = true
+        explicitNulls = false
     }
 
     fun encodeProject(
@@ -42,7 +43,7 @@ object ProjectFileCodec {
             formatVersion = 2,
             exportedAtMillis = System.currentTimeMillis(),
             project = project,
-            warnings = warnings.map { w ->
+            warnings = warnings.takeIf { it.isNotEmpty() }?.map { w ->
                 ExportedPatternWarning(
                     severity = w.severity.name,
                     title = w.title,

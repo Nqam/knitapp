@@ -16,6 +16,7 @@ import com.nqam.knitapp.domain.model.FitValidationWarning
 import com.nqam.knitapp.domain.model.FormulaEntry
 import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.HighlightOverlay
+import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.PiecePattern
@@ -45,7 +46,7 @@ object PatternCalculator {
         val construction = project.construction
         val neckline = project.neckline
 
-        val warnings = validateInputs(m, pp, pr, construction, neckline, project.gender).toMutableList()
+        val warnings = validateInputs(m, pp, pr, construction, neckline, project.gender, project.knittingMode).toMutableList()
         val formulas = mutableListOf<FormulaEntry>()
 
         // 1. Base body dimensions
@@ -783,7 +784,7 @@ object PatternCalculator {
                 labelCm = "${f1(totalHeightCm)} см",
                 labelStitchesOrRows = "$totalRows р.",
                 orientation = AnnotationOrientation.VERTICAL_LEFT,
-                offsetMm = 34f,
+                offsetMm = 32f,
                 prefix = "Длина",
                 field = MeasurementField.TOTAL_LENGTH,
             ),
@@ -815,7 +816,7 @@ object PatternCalculator {
                 labelStitchesOrRows = "$neckWidthSts п.",
                 labelNeedles = formatNeedleRange(neckWidthSts),
                 orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                offsetMm = 14f,
+                offsetMm = 13f,
                 prefix = "Горл.",
                 field = MeasurementField.NECK_WIDTH,
             ),
@@ -865,7 +866,7 @@ object PatternCalculator {
                     labelCm = "${f1(shoulderCm)} см",
                     labelStitchesOrRows = "$shoulderStsPerSide п.",
                     orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                    offsetMm = 28f,
+                    offsetMm = 29f,
                     prefix = "Плечо",
                     field = MeasurementField.SHOULDER_WIDTH,
                 )
@@ -879,7 +880,7 @@ object PatternCalculator {
                     labelStitchesOrRows = "$totalShouldersSts п.",
                     labelNeedles = formatNeedleRange(totalShouldersSts),
                     orientation = AnnotationOrientation.HORIZONTAL_TOP,
-                    offsetMm = 44f,
+                    offsetMm = 45f,
                     prefix = "Плечи",
                 )
             )
@@ -1748,6 +1749,7 @@ object PatternCalculator {
         construction: ConstructionType,
         neckline: NecklineType,
         gender: GarmentGender = GarmentGender.FEMALE,
+        knittingMode: KnittingMode = KnittingMode.BOTH,
     ): List<FitValidationWarning> {
         val list = mutableListOf<FitValidationWarning>()
         val bodyWidthCm = (m.chestCircumferenceCm + m.easeCm) / 2.0
@@ -1761,7 +1763,11 @@ object PatternCalculator {
                     severity = WarningSeverity.WARNING,
                     title = "Слишком высокая плотность (возможно, за 10 см?)",
                     message = "Указано ${f2(pp)} п./см × ${f2(pr)} р./см. Поля принимают значения именно в 1 см.",
-                    consequences = "Количество петель и рядов будет завышено примерно в 10 раз — изделие получится гигантским и не поместится на игольницу.",
+                    consequences = if (knittingMode == KnittingMode.HAND) {
+                        "Количество петель и рядов будет завышено примерно в 10 раз — изделие получится гигантского размера."
+                    } else {
+                        "Количество петель и рядов будет завышено примерно в 10 раз — изделие получится гигантским и не поместится на игольницу."
+                    },
                     recommendation = "Если вы измерили образец 10×10 см, разделите значения на 10 (например, ${f2(pp / 10.0)} и ${f2(pr / 10.0)}) или нажмите «Из образца».",
                     affectedFields = listOf(MeasurementField.GAUGE),
                 )

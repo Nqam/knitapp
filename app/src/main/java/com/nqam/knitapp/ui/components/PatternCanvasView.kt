@@ -101,6 +101,7 @@ fun PatternCanvasView(
                         showGrid = showGrid,
                         textScale = textScale,
                         highlightedField = highlightedField,
+                        showMachineNeedles = pattern.project.knittingMode != com.nqam.knitapp.domain.model.KnittingMode.HAND,
                     )
                 }
                 nativeCanvas.restore()

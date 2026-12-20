@@ -12,6 +12,7 @@ import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DimensionAnnotation
 import com.nqam.knitapp.domain.model.DrawingUnitMode
 import com.nqam.knitapp.domain.model.HighlightOverlay
+import com.nqam.knitapp.domain.model.KnittingMode
 import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.PiecePattern
 import kotlin.math.max
@@ -66,7 +67,7 @@ object PatternDrawingRenderer {
             dimensionLine = Color.parseColor("#FFD166"),
             labelBg = Color.parseColor("#163859"),
             labelText = Color.parseColor("#FFF8E7"),
-            titleText = Color.parseColor("#FFFFFF"),
+            titleText = Color.WHITE,
             subtitleText = Color.parseColor("#BCCCDC"),
         )
         BlueprintStyle.HIGH_CONTRAST -> DrawingThemeColors(
@@ -113,14 +114,16 @@ object PatternDrawingRenderer {
         val cellW = bounds.width() / cols
         val cellH = bounds.height() / rows
 
-        // Use uniform scale across all pieces so proportions match visually
-        val cellScale = (min(cellW, cellH) / 360f).coerceIn(0.65f, 1.25f) * textScale
         val maxPieceW = pieces.maxOf { it.maxWidthCm }.coerceAtLeast(10.0)
         val maxPieceH = pieces.maxOf { it.maxHeightCm }.coerceAtLeast(10.0)
-        val marginPx = 56f * cellScale
-        val availW = (cellW - 2f * marginPx).coerceAtLeast(40f)
-        val availH = (cellH - 2f * marginPx - 28f * cellScale).coerceAtLeast(40f)
-        val uniformPxPerCm = min(availW / maxPieceW.toFloat(), availH / maxPieceH.toFloat())
+        val uniformPxPerCm = PatternDrawingLayout.computeUniformPxPerCm(
+            boundsW = cellW,
+            boundsH = cellH,
+            maxPieceW = maxPieceW,
+            maxPieceH = maxPieceH,
+            textScale = textScale,
+        )
+        val showMachineNeedles = pattern.project.knittingMode != KnittingMode.HAND
 
         pieces.forEachIndexed { index, piece ->
             val col = index % cols
@@ -142,6 +145,7 @@ object PatternDrawingRenderer {
                 drawBackground = false,
                 textScale = textScale,
                 highlightedField = highlightedField,
+                showMachineNeedles = showMachineNeedles,
             )
         }
     }
@@ -157,83 +161,85 @@ object PatternDrawingRenderer {
         drawBackground: Boolean = true,
         textScale: Float = 1f,
         highlightedField: MeasurementField? = null,
+        showMachineNeedles: Boolean = true,
     ) {
         val colors = themeColorsFor(style)
         if (drawBackground) {
             canvas.drawRect(bounds, Paint().apply { color = colors.background })
         }
 
-        val effectiveScale = (min(bounds.width(), bounds.height()) / 380f).coerceIn(0.62f, 1.32f) * textScale
-        val padX = 76f * effectiveScale
-        val padTop = 74f * effectiveScale
-        val padBottom = 56f * effectiveScale
-        val availW = (bounds.width() - 2f * padX).coerceAtLeast(40f)
-        val availH = (bounds.height() - padTop - padBottom).coerceAtLeast(40f)
+        val metrics = PatternDrawingLayout.computeMetrics(bounds.width(), bounds.height(), textScale)
+        val effectiveScale = metrics.effectiveScale
 
         val pxPerCm = forcedPxPerCm ?: min(
-            availW / piece.maxWidthCm.toFloat().coerceAtLeast(1f),
-            availH / piece.maxHeightCm.toFloat().coerceAtLeast(1f),
+            metrics.availW / piece.maxWidthCm.toFloat().coerceAtLeast(1f),
+            metrics.availH / piece.maxHeightCm.toFloat().coerceAtLeast(1f),
         )
 
         val drawW = piece.maxWidthCm.toFloat() * pxPerCm
         val drawH = piece.maxHeightCm.toFloat() * pxPerCm
         val originX = bounds.left + (bounds.width() - drawW) / 2f
-        val originBottomY = bounds.top + padTop + (availH - drawH) / 2f + drawH
+        val originBottomY = bounds.top + metrics.padTop + (metrics.availH - drawH) / 2f + drawH
 
         fun toScreenX(xCm: Double): Float = originX + (xCm.toFloat() * pxPerCm)
         fun toScreenY(yCm: Double): Float = originBottomY - (yCm.toFloat() * pxPerCm)
 
-        // Optional 5cm / 1cm grid
+        // Optional 2cm / 5cm grid strictly clamped to piece bounding box
         if (showGrid || highlightedField == MeasurementField.GAUGE) {
             val isGaugeHighlight = highlightedField == MeasurementField.GAUGE
             val minorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isGaugeHighlight) Color.parseColor("#66FF6D00") else colors.gridMinor
-                strokeWidth = if (isGaugeHighlight) 1.6f else 1f
+                strokeWidth = if (isGaugeHighlight) 1.4f else 0.9f
             }
             val majorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isGaugeHighlight) Color.parseColor("#CCFF6D00") else colors.gridMajor
-                strokeWidth = if (isGaugeHighlight) 2.2f else 1.5f
+                strokeWidth = if (isGaugeHighlight) 2.0f else 1.3f
             }
             val stepCm = if (pxPerCm >= 8f) 2 else 5
             var x = 0
-            while (x <= piece.maxWidthCm.toInt() + stepCm) {
+            while (x <= piece.maxWidthCm.toInt()) {
                 val sx = toScreenX(x.toDouble())
                 val p = if (x % 10 == 0) majorPaint else minorPaint
-                canvas.drawLine(sx, originBottomY - drawH - 12f, sx, originBottomY + 12f, p)
+                canvas.drawLine(sx, originBottomY - drawH, sx, originBottomY, p)
                 x += stepCm
             }
             var y = 0
-            while (y <= piece.maxHeightCm.toInt() + stepCm) {
+            while (y <= piece.maxHeightCm.toInt()) {
                 val sy = toScreenY(y.toDouble())
                 val p = if (y % 10 == 0) majorPaint else minorPaint
-                canvas.drawLine(originX - 12f, sy, originX + drawW + 12f, sy, p)
+                canvas.drawLine(originX, sy, originX + drawW, sy, p)
                 y += stepCm
             }
         }
 
-        // Piece title & quick spec scaled proportionally
+        // Piece title & quick spec
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.titleText
-            textSize = 14f * effectiveScale
+            textSize = metrics.titleTextSize
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.subtitleText
-            textSize = 10f * effectiveScale
+            textSize = metrics.subtitleTextSize
             textAlign = Paint.Align.CENTER
         }
         val qtyStr = if (piece.quantity > 1) " (×${piece.quantity})" else ""
         canvas.drawText(
             "${piece.title}$qtyStr",
             bounds.centerX(),
-            bounds.top + 18f * effectiveScale,
+            bounds.top + 15f * effectiveScale.coerceAtLeast(0.85f),
             titlePaint,
         )
+        val subtitleText = if (showMachineNeedles) {
+            "Набор: ${piece.castOnStitches} п. | Всего: ${piece.totalRows} р. | ${piece.castOnNeedles}"
+        } else {
+            "Набор: ${piece.castOnStitches} п. | Всего: ${piece.totalRows} р."
+        }
         canvas.drawText(
-            "Набор: ${piece.castOnStitches} п. | Всего: ${piece.totalRows} р. | ${piece.castOnNeedles}",
+            subtitleText,
             bounds.centerX(),
-            bounds.top + 32f * effectiveScale,
+            bounds.top + 27f * effectiveScale.coerceAtLeast(0.85f),
             subtitlePaint,
         )
 
@@ -254,7 +260,7 @@ object PatternDrawingRenderer {
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = colors.stroke
                 this.style = Paint.Style.STROKE
-                strokeWidth = 2.4f * textScale
+                strokeWidth = 2.0f * textScale.coerceAtLeast(0.8f)
                 strokeJoin = Paint.Join.ROUND
                 strokeCap = Paint.Cap.ROUND
             }
@@ -266,17 +272,17 @@ object PatternDrawingRenderer {
         val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.centerAxis
             this.style = Paint.Style.STROKE
-            strokeWidth = 1.2f * textScale
-            pathEffect = DashPathEffect(floatArrayOf(8f * textScale, 6f * textScale), 0f)
+            strokeWidth = 1.0f * textScale.coerceAtLeast(0.8f)
+            pathEffect = DashPathEffect(floatArrayOf(7f * textScale, 5f * textScale), 0f)
         }
         val centerX = toScreenX(piece.maxWidthCm / 2.0)
-        canvas.drawLine(centerX, originBottomY + 6f, centerX, originBottomY - drawH - 6f, axisPaint)
+        canvas.drawLine(centerX, originBottomY + 4f, centerX, originBottomY - drawH - 4f, axisPaint)
 
         // Internal construction guides
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.guide
             this.style = Paint.Style.STROKE
-            strokeWidth = 1.4f * textScale
+            strokeWidth = 1.2f * textScale.coerceAtLeast(0.8f)
             pathEffect = DashPathEffect(floatArrayOf(5f * textScale, 4f * textScale), 0f)
         }
         for ((p1, p2) in piece.internalGuides) {
@@ -289,24 +295,24 @@ object PatternDrawingRenderer {
             )
         }
 
-        // Dimension annotations (ГОСТ/ЕСКД arrows + multi-tier chains)
+        // Dimension annotations (ГОСТ/ЕСКД arrows + collision-free clipped pills)
         val dimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.dimensionLine
-            strokeWidth = 1.25f * effectiveScale
+            strokeWidth = 1.1f * effectiveScale.coerceAtLeast(0.8f)
         }
         val activeDimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#FF5722")
-            strokeWidth = 2.0f * effectiveScale
+            strokeWidth = 1.8f * effectiveScale.coerceAtLeast(0.8f)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = colors.labelText
-            textSize = 9.2f * effectiveScale
+            textSize = metrics.labelTextSize
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val activeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 9.5f * effectiveScale
+            textSize = metrics.labelTextSize + 0.4f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -319,113 +325,214 @@ object PatternDrawingRenderer {
             this.style = Paint.Style.FILL
         }
 
-        val placedPillRects = mutableListOf<RectF>()
+        val clipBounds = Box2D(
+            left = bounds.left + 3f,
+            top = bounds.top + 3f,
+            right = bounds.right - 3f,
+            bottom = bounds.bottom - 3f,
+        )
+        val placedBoxes = mutableListOf(
+            Box2D(
+                left = bounds.left,
+                top = bounds.top,
+                right = bounds.right,
+                bottom = bounds.top + 33f * effectiveScale.coerceAtLeast(0.85f),
+            ),
+        )
+
+        val effectiveUnitMode = if (!showMachineNeedles && unitMode == DrawingUnitMode.MACHINE_NEEDLES) {
+            DrawingUnitMode.STITCHES_ROWS
+        } else {
+            unitMode
+        }
+
+        val padH = 3.5f * effectiveScale.coerceIn(0.75f, 1.15f)
+        val padV = 1.8f * effectiveScale.coerceIn(0.75f, 1.15f)
+        val maxLeftOff = piece.annotations
+            .filter { it.orientation == AnnotationOrientation.VERTICAL_LEFT }
+            .maxOfOrNull { it.offsetMm } ?: 14f
+        val maxRightOff = piece.annotations
+            .filter { it.orientation == AnnotationOrientation.VERTICAL_RIGHT }
+            .maxOfOrNull { it.offsetMm } ?: 14f
 
         for (ann in piece.annotations) {
             val isHighlighted = highlightedField != null && ann.field == highlightedField
             val lineP = if (isHighlighted) activeDimLinePaint else dimLinePaint
             val txtP = if (isHighlighted) activeLabelPaint else labelPaint
             val bgP = if (isHighlighted) activeLabelBgPaint else labelBgPaint
-            val label = formatAnnotationLabel(ann, unitMode)
+            val label = formatAnnotationLabel(ann, effectiveUnitMode)
+
+            val textW = txtP.measureText(label)
+            val fm = txtP.fontMetrics
+            val textH = fm.descent - fm.ascent
+            val pillW = textW + 2f * padH
+            val pillH = textH + 2f * padV
+
             val x1 = toScreenX(ann.start.xCm)
             val y1 = toScreenY(ann.start.yCm)
             val x2 = toScreenX(ann.end.xCm)
             val y2 = toScreenY(ann.end.yCm)
             val off = ann.offsetMm * effectiveScale
-            val pillW = txtP.measureText(label) + 14f
+            val arrowSize = 3.8f * effectiveScale.coerceAtLeast(0.75f)
 
             when (ann.orientation) {
                 AnnotationOrientation.HORIZONTAL_BOTTOM -> {
-                    val ly = max(y1, y2) + off
-                    canvas.drawLine(x1, y1, x1, ly + 4f, lineP)
-                    canvas.drawLine(x2, y2, x2, ly + 4f, lineP)
+                    val ly = (max(y1, y2) + off).coerceAtMost(clipBounds.bottom - pillH / 2f - 2f)
+                    canvas.drawLine(x1, y1, x1, ly + 3f, lineP)
+                    canvas.drawLine(x2, y2, x2, ly + 3f, lineP)
                     canvas.drawLine(x1, ly, x2, ly, lineP)
-                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
-                    drawNonOverlappingPill(
-                        canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP,
-                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, arrowSize)
+                    val placed = PatternDrawingLayout.placeLabel(
+                        anchorX = (x1 + x2) / 2f,
+                        anchorY = ly,
+                        boxW = pillW,
+                        boxH = pillH,
+                        preferredDx = 0f,
+                        preferredDy = (pillH + 3f),
+                        clipBounds = clipBounds,
+                        placed = placedBoxes,
                     )
+                    drawPlacedHorizontalPill(canvas, placed, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP, padH, padV)
                 }
                 AnnotationOrientation.HORIZONTAL_TOP -> {
-                    val ly = min(y1, y2) - off
-                    canvas.drawLine(x1, y1, x1, ly - 4f, lineP)
-                    canvas.drawLine(x2, y2, x2, ly - 4f, lineP)
+                    val ly = (min(y1, y2) - off).coerceAtLeast(bounds.top + 36f * effectiveScale.coerceAtLeast(0.85f) + pillH / 2f)
+                    canvas.drawLine(x1, y1, x1, ly - 3f, lineP)
+                    canvas.drawLine(x2, y2, x2, ly - 3f, lineP)
                     canvas.drawLine(x1, ly, x2, ly, lineP)
-                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, 4.5f * effectiveScale)
-                    drawNonOverlappingPill(
-                        canvas, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP,
-                        nudgeDx = 0f, nudgeDy = -14f * effectiveScale, placed = placedPillRects,
+                    drawArrowHeads(canvas, x1, ly, x2, ly, lineP, arrowSize)
+                    val placed = PatternDrawingLayout.placeLabel(
+                        anchorX = (x1 + x2) / 2f,
+                        anchorY = ly,
+                        boxW = pillW,
+                        boxH = pillH,
+                        preferredDx = 0f,
+                        preferredDy = -(pillH + 3f),
+                        clipBounds = clipBounds,
+                        placed = placedBoxes,
                     )
+                    drawPlacedHorizontalPill(canvas, placed, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP, padH, padV)
                 }
                 AnnotationOrientation.VERTICAL_LEFT -> {
-                    val lx = min(x1, x2) - off
+                    val lx = (min(x1, x2) - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
                     val segLen = kotlin.math.abs(y2 - y1)
-                    canvas.drawLine(x1, y1, lx - 4f, y1, lineP)
-                    canvas.drawLine(x2, y2, lx - 4f, y2, lineP)
+                    canvas.drawLine(x1, y1, lx - 3f, y1, lineP)
+                    canvas.drawLine(x2, y2, lx - 3f, y2, lineP)
                     canvas.drawLine(lx, y1, lx, y2, lineP)
-                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
+                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, arrowSize)
                     val midY = (y1 + y2) / 2f
-                    if (segLen < pillW + 8f) {
-                        // Short vertical segment -> horizontal leader outward to the left
-                        val leaderEnd = lx - 10f * effectiveScale
-                        canvas.drawLine(lx, midY, leaderEnd, midY, lineP)
-                        drawNonOverlappingPill(
-                            canvas, leaderEnd - pillW / 2f, midY, label, txtP, bgP, lineP,
-                            nudgeDx = 0f, nudgeDy = 13f * effectiveScale, placed = placedPillRects,
+                    if (segLen < pillW + 4f) {
+                        val outerX = (min(x1, x2) - maxLeftOff * effectiveScale - 7f * effectiveScale)
+                            .coerceAtLeast(clipBounds.left + pillW + 4f)
+                        val anchorX = outerX - pillW / 2f
+                        val placed = PatternDrawingLayout.placeLabel(
+                            anchorX = anchorX,
+                            anchorY = midY,
+                            boxW = pillW,
+                            boxH = pillH,
+                            preferredDx = 0f,
+                            preferredDy = (pillH + 3f),
+                            clipBounds = clipBounds,
+                            placed = placedBoxes,
                         )
+                        canvas.drawLine(lx, midY, placed.box.right, placed.cy, lineP)
+                        drawPlacedHorizontalPill(canvas, placed, lx, midY, label, txtP, bgP, lineP, padH, padV, drawLeader = false)
                     } else {
-                        drawNonOverlappingRotatedPill(
-                            canvas, lx, midY, label, txtP, bgP, lineP,
-                            nudgeDx = -14f * effectiveScale, placed = placedPillRects,
+                        val placed = PatternDrawingLayout.placeLabel(
+                            anchorX = lx,
+                            anchorY = midY,
+                            boxW = pillH,
+                            boxH = pillW,
+                            preferredDx = -(pillH + 4f),
+                            preferredDy = 0f,
+                            clipBounds = clipBounds,
+                            placed = placedBoxes,
                         )
+                        drawPlacedRotatedPill(canvas, placed, label, txtP, bgP, lineP, padH, padV)
                     }
                 }
                 AnnotationOrientation.VERTICAL_RIGHT -> {
-                    val lx = max(x1, x2) + off
+                    val lx = (max(x1, x2) + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
                     val segLen = kotlin.math.abs(y2 - y1)
-                    canvas.drawLine(x1, y1, lx + 4f, y1, lineP)
-                    canvas.drawLine(x2, y2, lx + 4f, y2, lineP)
+                    canvas.drawLine(x1, y1, lx + 3f, y1, lineP)
+                    canvas.drawLine(x2, y2, lx + 3f, y2, lineP)
                     canvas.drawLine(lx, y1, lx, y2, lineP)
-                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, 4.5f * effectiveScale)
+                    drawArrowHeads(canvas, lx, y1, lx, y2, lineP, arrowSize)
                     val midY = (y1 + y2) / 2f
-                    if (segLen < pillW + 8f) {
-                        // Short vertical segment -> horizontal leader outward to the right
-                        val leaderEnd = lx + 10f * effectiveScale
-                        canvas.drawLine(lx, midY, leaderEnd, midY, lineP)
-                        drawNonOverlappingPill(
-                            canvas, leaderEnd + pillW / 2f, midY, label, txtP, bgP, lineP,
-                            nudgeDx = 0f, nudgeDy = -13f * effectiveScale, placed = placedPillRects,
+                    if (segLen < pillW + 4f) {
+                        val outerX = (max(x1, x2) + maxRightOff * effectiveScale + 7f * effectiveScale)
+                            .coerceAtMost(clipBounds.right - pillW - 4f)
+                        val anchorX = outerX + pillW / 2f
+                        val placed = PatternDrawingLayout.placeLabel(
+                            anchorX = anchorX,
+                            anchorY = midY,
+                            boxW = pillW,
+                            boxH = pillH,
+                            preferredDx = 0f,
+                            preferredDy = -(pillH + 3f),
+                            clipBounds = clipBounds,
+                            placed = placedBoxes,
                         )
+                        canvas.drawLine(lx, midY, placed.box.left, placed.cy, lineP)
+                        drawPlacedHorizontalPill(canvas, placed, lx, midY, label, txtP, bgP, lineP, padH, padV, drawLeader = false)
                     } else {
-                        drawNonOverlappingRotatedPill(
-                            canvas, lx, midY, label, txtP, bgP, lineP,
-                            nudgeDx = 14f * effectiveScale, placed = placedPillRects,
+                        val placed = PatternDrawingLayout.placeLabel(
+                            anchorX = lx,
+                            anchorY = midY,
+                            boxW = pillH,
+                            boxH = pillW,
+                            preferredDx = (pillH + 4f),
+                            preferredDy = 0f,
+                            clipBounds = clipBounds,
+                            placed = placedBoxes,
                         )
+                        drawPlacedRotatedPill(canvas, placed, label, txtP, bgP, lineP, padH, padV)
                     }
                 }
                 AnnotationOrientation.INTERNAL_HORIZONTAL -> {
                     canvas.drawLine(x1, y1, x2, y2, lineP)
-                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
-                    drawNonOverlappingPill(
-                        canvas, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP,
-                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, arrowSize)
+                    val placed = PatternDrawingLayout.placeLabel(
+                        anchorX = (x1 + x2) / 2f,
+                        anchorY = (y1 + y2) / 2f,
+                        boxW = pillW,
+                        boxH = pillH,
+                        preferredDx = 0f,
+                        preferredDy = (pillH + 3f),
+                        clipBounds = clipBounds,
+                        placed = placedBoxes,
                     )
+                    drawPlacedHorizontalPill(canvas, placed, (x1 + x2) / 2f, (y1 + y2) / 2f, label, txtP, bgP, lineP, padH, padV)
                 }
                 AnnotationOrientation.INTERNAL_VERTICAL -> {
                     canvas.drawLine(x1, y1, x2, y2, lineP)
-                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, 4.5f * effectiveScale)
+                    drawArrowHeads(canvas, x1, y1, x2, y2, lineP, arrowSize)
                     val segLen = kotlin.math.abs(y2 - y1)
-                    val targetY = if (segLen < 28f * effectiveScale) {
-                        max(y1, y2) + 14f * effectiveScale
+                    val anchorY = if (segLen < pillH + 10f) {
+                        max(y1, y2) + pillH + 6f
                     } else {
                         (y1 + y2) / 2f
                     }
-                    if (segLen < 28f * effectiveScale) {
-                        canvas.drawLine((x1 + x2) / 2f, max(y1, y2), (x1 + x2) / 2f, targetY - 6f, lineP)
-                    }
-                    drawNonOverlappingPill(
-                        canvas, (x1 + x2) / 2f, targetY, label, txtP, bgP, lineP,
-                        nudgeDx = 0f, nudgeDy = 14f * effectiveScale, placed = placedPillRects,
+                    val placed = PatternDrawingLayout.placeLabel(
+                        anchorX = (x1 + x2) / 2f,
+                        anchorY = anchorY,
+                        boxW = pillW,
+                        boxH = pillH,
+                        preferredDx = 0f,
+                        preferredDy = (pillH + 3f),
+                        clipBounds = clipBounds,
+                        placed = placedBoxes,
+                    )
+                    drawPlacedHorizontalPill(
+                        canvas,
+                        placed,
+                        (x1 + x2) / 2f,
+                        (y1 + y2) / 2f,
+                        label,
+                        txtP,
+                        bgP,
+                        lineP,
+                        padH,
+                        padV,
                     )
                 }
             }
@@ -443,13 +550,13 @@ object PatternDrawingRenderer {
             val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = haloColor
                 this.style = Paint.Style.STROKE
-                strokeWidth = 11f * effectiveScale
+                strokeWidth = 10f * effectiveScale
                 strokeCap = Paint.Cap.ROUND
             }
             val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
                 this.style = Paint.Style.STROKE
-                strokeWidth = 3.6f * effectiveScale
+                strokeWidth = 3.2f * effectiveScale
                 strokeCap = Paint.Cap.ROUND
             }
             val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -462,7 +569,7 @@ object PatternDrawingRenderer {
             }
             val calloutText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 11f * effectiveScale
+                textSize = 10f * effectiveScale
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
@@ -476,8 +583,8 @@ object PatternDrawingRenderer {
                         val sy2 = toScreenY(ov.end.yCm)
                         canvas.drawLine(sx1, sy1, sx2, sy2, haloPaint)
                         canvas.drawLine(sx1, sy1, sx2, sy2, accentPaint)
-                        canvas.drawCircle(sx1, sy1, 4.5f * effectiveScale, dotPaint)
-                        canvas.drawCircle(sx2, sy2, 4.5f * effectiveScale, dotPaint)
+                        canvas.drawCircle(sx1, sy1, 4f * effectiveScale, dotPaint)
+                        canvas.drawCircle(sx2, sy2, 4f * effectiveScale, dotPaint)
                         drawDimensionPill(
                             canvas,
                             (sx1 + sx2) / 2f,
@@ -523,6 +630,61 @@ object PatternDrawingRenderer {
         }
     }
 
+    private fun drawPlacedHorizontalPill(
+        canvas: Canvas,
+        placed: PlacedLabel,
+        anchorX: Float,
+        anchorY: Float,
+        text: String,
+        textPaint: Paint,
+        bgPaint: Paint,
+        borderPaint: Paint,
+        padH: Float,
+        padV: Float,
+        drawLeader: Boolean = true,
+    ) {
+        if (drawLeader && placed.movedFromAnchor) {
+            val leaderPaint = Paint(borderPaint).apply { alpha = 150; strokeWidth = 0.7f }
+            canvas.drawLine(anchorX, anchorY, placed.cx, placed.cy, leaderPaint)
+        }
+        val rect = RectF(placed.box.left, placed.box.top, placed.box.right, placed.box.bottom)
+        canvas.drawRoundRect(rect, 3.5f, 3.5f, bgPaint)
+        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f }
+        canvas.drawRoundRect(rect, 3.5f, 3.5f, strokeOnly)
+        val fm = textPaint.fontMetrics
+        val baseline = placed.cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(text, placed.cx, baseline, textPaint)
+    }
+
+    private fun drawPlacedRotatedPill(
+        canvas: Canvas,
+        placed: PlacedLabel,
+        text: String,
+        textPaint: Paint,
+        bgPaint: Paint,
+        borderPaint: Paint,
+        padH: Float,
+        padV: Float,
+    ) {
+        val textW = textPaint.measureText(text)
+        val fm = textPaint.fontMetrics
+        val textH = fm.descent - fm.ascent
+        canvas.save()
+        canvas.rotate(-90f, placed.cx, placed.cy)
+        val localRect = RectF(
+            placed.cx - textW / 2f - padH,
+            placed.cy - textH / 2f - padV,
+            placed.cx + textW / 2f + padH,
+            placed.cy + textH / 2f + padV,
+        )
+        canvas.drawRoundRect(localRect, 3.5f, 3.5f, bgPaint)
+        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.75f }
+        canvas.drawRoundRect(localRect, 3.5f, 3.5f, strokeOnly)
+        val baseline = placed.cy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(text, placed.cx, baseline, textPaint)
+        canvas.restore()
+    }
+
     private fun drawArrowHeads(
         canvas: Canvas,
         x1: Float,
@@ -542,11 +704,8 @@ object PatternDrawingRenderer {
         val py = ux
         val wing = size * 0.45f
 
-        // Start arrowhead pointing toward (x1, y1)
         canvas.drawLine(x1, y1, x1 + ux * size + px * wing, y1 + uy * size + py * wing, paint)
         canvas.drawLine(x1, y1, x1 + ux * size - px * wing, y1 + uy * size - py * wing, paint)
-
-        // End arrowhead pointing toward (x2, y2)
         canvas.drawLine(x2, y2, x2 - ux * size + px * wing, y2 - uy * size + py * wing, paint)
         canvas.drawLine(x2, y2, x2 - ux * size - px * wing, y2 - uy * size - py * wing, paint)
     }
@@ -561,100 +720,6 @@ object PatternDrawingRenderer {
         return if (ann.prefix.isNotBlank()) "${ann.prefix} $core" else core
     }
 
-    private fun drawNonOverlappingPill(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        text: String,
-        textPaint: Paint,
-        bgPaint: Paint,
-        borderPaint: Paint,
-        nudgeDx: Float,
-        nudgeDy: Float,
-        placed: MutableList<RectF>,
-    ) {
-        val textW = textPaint.measureText(text)
-        val fm = textPaint.fontMetrics
-        val textH = fm.descent - fm.ascent
-        val padH = 5f
-        val padV = 2.5f
-        var curX = cx
-        var curY = cy
-        var rect = RectF(
-            curX - textW / 2f - padH,
-            curY - textH / 2f - padV,
-            curX + textW / 2f + padH,
-            curY + textH / 2f + padV,
-        )
-        for (attempt in 0 until 6) {
-            if (placed.none { RectF.intersects(it, rect) }) break
-            curX += nudgeDx
-            curY += nudgeDy
-            rect = RectF(
-                curX - textW / 2f - padH,
-                curY - textH / 2f - padV,
-                curX + textW / 2f + padH,
-                curY + textH / 2f + padV,
-            )
-        }
-        placed.add(rect)
-        canvas.drawRoundRect(rect, 4f, 4f, bgPaint)
-        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-        canvas.drawRoundRect(rect, 4f, 4f, strokeOnly)
-        val baseline = curY - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(text, curX, baseline, textPaint)
-    }
-
-    private fun drawNonOverlappingRotatedPill(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        text: String,
-        textPaint: Paint,
-        bgPaint: Paint,
-        borderPaint: Paint,
-        nudgeDx: Float,
-        placed: MutableList<RectF>,
-    ) {
-        val textW = textPaint.measureText(text)
-        val fm = textPaint.fontMetrics
-        val textH = fm.descent - fm.ascent
-        val padH = 5f
-        val padV = 2.5f
-        var curX = cx
-        var rect = RectF(
-            curX - textH / 2f - padV,
-            cy - textW / 2f - padH,
-            curX + textH / 2f + padV,
-            cy + textW / 2f + padH,
-        )
-        for (attempt in 0 until 4) {
-            if (placed.none { RectF.intersects(it, rect) }) break
-            curX += nudgeDx
-            rect = RectF(
-                curX - textH / 2f - padV,
-                cy - textW / 2f - padH,
-                curX + textH / 2f + padV,
-                cy + textW / 2f + padH,
-            )
-        }
-        placed.add(rect)
-        canvas.save()
-        canvas.rotate(-90f, curX, cy)
-        val localRect = RectF(
-            curX - textW / 2f - padH,
-            cy - textH / 2f - padV,
-            curX + textW / 2f + padH,
-            cy + textH / 2f + padV,
-        )
-        canvas.drawRoundRect(localRect, 4f, 4f, bgPaint)
-        val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-        canvas.drawRoundRect(localRect, 4f, 4f, strokeOnly)
-        val baseline = cy - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(text, curX, baseline, textPaint)
-        canvas.restore()
-    }
-
     private fun drawDimensionPill(
         canvas: Canvas,
         cx: Float,
@@ -667,17 +732,17 @@ object PatternDrawingRenderer {
         val textW = textPaint.measureText(text)
         val fm = textPaint.fontMetrics
         val textH = fm.descent - fm.ascent
-        val padH = 6f
-        val padV = 3f
+        val padH = 5f
+        val padV = 2.5f
         val rect = RectF(
             cx - textW / 2f - padH,
             cy - textH / 2f - padV,
             cx + textW / 2f + padH,
             cy + textH / 2f + padV,
         )
-        canvas.drawRoundRect(rect, 5f, 5f, bgPaint)
+        canvas.drawRoundRect(rect, 4f, 4f, bgPaint)
         val strokeOnly = Paint(borderPaint).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-        canvas.drawRoundRect(rect, 5f, 5f, strokeOnly)
+        canvas.drawRoundRect(rect, 4f, 4f, strokeOnly)
         val baseline = cy - (fm.ascent + fm.descent) / 2f
         canvas.drawText(text, cx, baseline, textPaint)
     }
