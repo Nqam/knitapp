@@ -135,8 +135,11 @@ object PatternCalculator {
 
         when (construction) {
             ConstructionType.SET_IN -> {
+                val baseNeckSts = roundToEven(m.neckWidthCm.coerceAtMost(bodyWidthCm * 0.65) * pp, 8)
+                    .coerceAtMost(bodyWidthSts - 8)
+                val boatExtraPerSide = if (neckline == NecklineType.BOAT) max(0, (neckWidthSts - baseNeckSts) / 2) else 0
                 val maxShoulderAvailable = ((bodyWidthSts - neckWidthSts) / 2) - 3
-                val desiredShoulderSts = max(4, (m.shoulderWidthCm * pp).roundToInt())
+                val desiredShoulderSts = max(4, (m.shoulderWidthCm * pp).roundToInt() - boatExtraPerSide)
                 val clampedShoulder = min(maxShoulderAvailable.coerceAtLeast(4), desiredShoulderSts)
                 armholeIndentStsPerSide = max(2, (bodyWidthSts - neckWidthSts - 2 * clampedShoulder) / 2)
                 // Enforce exact conservation: 2*armholeIndent + 2*shoulder + neck == bodyWidthSts
@@ -299,15 +302,15 @@ object PatternCalculator {
                     title = "Посадка оката в пройму",
                     symbolicFormula = "Посадка = L_оката - L_проймы",
                     substitutedFormula = "${f1(capPerimCm)} - ${f1(armholePerimCm)}",
-                    resultText = "${if (easeDiff >= 0) "+" else ""}${f1(easeDiff)} см (норма +1.5..+4.5 см)",
+                    resultText = "${if (easeDiff >= 0) "+" else ""}${f1(easeDiff)} см (норма для трикотажа 0..+4.5 см)",
                 )
             )
-            if (easeDiff < 0.5) {
+            if (easeDiff < -1.0) {
                 warnings.add(
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
                         title = "Малая посадка оката рукава",
-                        message = "Длина оката (${f1(capPerimCm)} см) почти равна или меньше длины проймы (${f1(armholePerimCm)} см): посадка ${f1(easeDiff)} см при норме +1.5..+4.5 см.",
+                        message = "Длина оката (${f1(capPerimCm)} см) заметно меньше длины проймы (${f1(armholePerimCm)} см): посадка ${f1(easeDiff)} см при норме для трикотажа 0..+4.5 см.",
                         consequences = "При втачивании рукава может не хватить длины оката: пройма будет тянуть, образуются заломы в подмышке и на плече.",
                         recommendation = "Увеличьте обхват бицепса или свободу рукава на 2–3 см, либо высоту оката на 1–2 см.",
                         affectedFields = listOf(
@@ -317,12 +320,12 @@ object PatternCalculator {
                         ),
                     )
                 )
-            } else if (easeDiff > 6.5) {
+            } else if (easeDiff > 7.0) {
                 warnings.add(
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
                         title = "Избыточная посадка оката",
-                        message = "Окат длиннее проймы на ${f1(easeDiff)} см (норма +1.5..+4.5 см) — возможны складки при втачивании.",
+                        message = "Окат длиннее проймы на ${f1(easeDiff)} см (норма для трикотажа 0..+4.5 см) — возможны складки при втачивании.",
                         consequences = "Излишек полотна по окату не удастся равномерно припосадить: на головке рукава появятся грубые складки или «фонарик».",
                         recommendation = "Уменьшите свободу рукава или высоту оката на 1.5–3 см, либо увеличьте глубину проймы на 1–2 см.",
                         affectedFields = listOf(
@@ -336,7 +339,7 @@ object PatternCalculator {
         } else if (construction == ConstructionType.DROP_SHOULDER) {
             val armholeSpanCm = m.armholeDepthCm * 2.0
             val diff = sleevePiece.maxWidthCm - armholeSpanCm
-            if (kotlin.math.abs(diff) > 5.0) {
+            if (kotlin.math.abs(diff) > 6.5) {
                 warnings.add(
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
@@ -1802,14 +1805,18 @@ object PatternCalculator {
         }
 
         // 3. Hem vs Chest mismatch
-        if (kotlin.math.abs(m.hemCircumferenceCm - chestWithEase) > 20.0) {
-            val recLow = (chestWithEase - 6.0).coerceAtLeast(50.0)
+        if (
+            m.hemCircumferenceCm < m.chestCircumferenceCm - 12.0 ||
+            (chestWithEase - m.hemCircumferenceCm) > 28.0 ||
+            (m.hemCircumferenceCm - chestWithEase) > 24.0
+        ) {
+            val recLow = (m.chestCircumferenceCm - 4.0).coerceAtLeast(50.0)
             val recHigh = chestWithEase + 6.0
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.WARNING,
                     title = "Сильный перепад между низом и грудью",
-                    message = "Обхват низа (${f1(m.hemCircumferenceCm)} см) отличается от груди со свободой (${f1(chestWithEase)} см) более чем на 20 см.",
+                    message = "Обхват низа (${f1(m.hemCircumferenceCm)} см) резко не согласован с грудью (${f1(m.chestCircumferenceCm)} см, со свободой ${f1(chestWithEase)} см).",
                     consequences = "После резинки низа полотно резко расширится или сузится, образуя «пузырь» на талии или слишком узкий край, который будет задираться вверх.",
                     recommendation = "Рекомендуется задать обхват низа в диапазоне ${f1(recLow)}..${f1(recHigh)} см.",
                     affectedFields = listOf(MeasurementField.HEM_WIDTH, MeasurementField.CHEST_WIDTH),
@@ -1817,8 +1824,8 @@ object PatternCalculator {
             )
         }
 
-        // 4. Waist shaping sanity
-        if (m.useWaistShaping && m.waistCircumferenceCm >= chestWithEase - 2.0) {
+        // 4. Waist shaping sanity (only applies to constructions with waist shaping)
+        if (m.useWaistShaping && construction != ConstructionType.DROP_SHOULDER && m.waistCircumferenceCm >= chestWithEase - 2.0) {
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.WARNING,
@@ -1860,8 +1867,8 @@ object PatternCalculator {
         }
 
         // 6. Set-in shoulder + neck vs body width
-        if (construction == ConstructionType.SET_IN && (m.neckWidthCm + 2.0 * m.shoulderWidthCm) > bodyWidthCm - 4.0) {
-            val maxRecShoulder = ((bodyWidthCm - m.neckWidthCm - 6.0) / 2.0).coerceAtLeast(6.0)
+        if (construction == ConstructionType.SET_IN && (m.neckWidthCm + 2.0 * m.shoulderWidthCm) > bodyWidthCm - 2.4) {
+            val maxRecShoulder = ((bodyWidthCm - m.neckWidthCm - 4.0) / 2.0).coerceAtLeast(6.0)
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.WARNING,
@@ -1876,13 +1883,13 @@ object PatternCalculator {
 
         // 7. Armhole depth + shoulder slope vs total length
         val slopeUsed = if (construction == ConstructionType.RAGLAN) 0.0 else m.shoulderSlopeCm
-        if (m.armholeDepthCm + slopeUsed >= m.totalLengthCm * 0.55) {
+        if (m.armholeDepthCm + slopeUsed >= m.totalLengthCm * 0.58) {
             val recArmhole = (m.totalLengthCm * 0.34).coerceIn(18.0, 26.0)
             list.add(
                 FitValidationWarning(
                     severity = WarningSeverity.WARNING,
                     title = "Слишком глубокая пройма",
-                    message = "Пройма (${f1(m.armholeDepthCm)} см) и скос плеча (${f1(slopeUsed)} см) занимают более 55% длины изделия (${f1(m.totalLengthCm)} см).",
+                    message = "Пройма (${f1(m.armholeDepthCm)} см) и скос плеча (${f1(slopeUsed)} см) занимают более 58% длины изделия (${f1(m.totalLengthCm)} см).",
                     consequences = "Участок корпуса до подмышек станет слишком коротким: пройма опустится почти до талии и будет тянуть свитер вверх при поднятии рук.",
                     recommendation = "Рекомендуемая глубина проймы для этой длины: ${f1(recArmhole - 2.0)}..${f1(recArmhole + 2.0)} см (или увеличьте длину свитера).",
                     affectedFields = listOf(MeasurementField.ARMHOLE_DEPTH, MeasurementField.SHOULDER_SLOPE, MeasurementField.TOTAL_LENGTH),
@@ -1961,7 +1968,7 @@ object PatternCalculator {
 
         // 12. Set-in sleeve cap proportion & sleeve length
         if (construction == ConstructionType.SET_IN) {
-            val idealCapLow = m.armholeDepthCm * 0.55
+            val idealCapLow = m.armholeDepthCm * 0.48
             val idealCapHigh = m.armholeDepthCm * 0.85
             if (m.sleeveCapHeightCm < idealCapLow || m.sleeveCapHeightCm > idealCapHigh) {
                 list.add(
@@ -1970,7 +1977,7 @@ object PatternCalculator {
                         title = "Непропорциональная высота оката рукава",
                         message = "Высота оката (${f1(m.sleeveCapHeightCm)} см) не согласована с глубиной проймы (${f1(m.armholeDepthCm)} см).",
                         consequences = "При слишком низком окате под рукой появятся косые заломы, а при слишком высоком — рукав будет тянуть плечо и мешать подъему руки.",
-                        recommendation = "Для втачного рукава высота оката обычно составляет 65–75% от глубины проймы: ${f1(m.armholeDepthCm * 0.65)}..${f1(m.armholeDepthCm * 0.75)} см.",
+                        recommendation = "Для втачного трикотажного рукава высота оката обычно составляет 55–75% от глубины проймы: ${f1(m.armholeDepthCm * 0.55)}..${f1(m.armholeDepthCm * 0.75)} см.",
                         affectedFields = listOf(MeasurementField.SLEEVE_CAP_HEIGHT, MeasurementField.ARMHOLE_DEPTH),
                     )
                 )

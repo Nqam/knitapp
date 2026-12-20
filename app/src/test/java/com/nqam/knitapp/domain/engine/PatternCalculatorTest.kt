@@ -263,45 +263,143 @@ class PatternCalculatorTest {
     }
 
     @Test
-    fun `all sizes including 58 and 60 across male and female calculate cleanly with distinct proportions`() {
+    fun `all 240 combinations of sizes 42 to 60 across male and female constructions and necklines produce zero warnings`() {
         val standardSizes = SizePreset.entries.filter { it != SizePreset.CUSTOM }
+        assertEquals(8, standardSizes.size)
         assertTrue(standardSizes.any { it == SizePreset.XXXL && it.euSize == "58" })
         assertTrue(standardSizes.any { it == SizePreset.XXXXL && it.euSize == "60" })
 
+        var totalCombinations = 0
         for (size in standardSizes) {
             for (gender in GarmentGender.entries) {
                 val meas = SizePresets.measurementsFor(size, gender)
-                val res = PatternCalculator.calculate(
-                    SweaterProject(
-                        id = "${gender.name}-${size.name}",
-                        name = "${gender.titleRu} ${size.euSize}",
-                        gender = gender,
-                        sizePreset = size,
-                        construction = ConstructionType.SET_IN,
-                        neckline = NecklineType.ROUND,
-                        measurements = meas,
-                    )
-                )
-                assertTrue(
-                    "Unexpected severe warning for ${gender.name} ${size.euSize}: ${res.warnings.map { it.title }}",
-                    res.warnings.none { it.severity != WarningSeverity.INFO },
-                )
-                assertEquals(3, res.pieces.size)
-                assertTrue(res.pieces.all { it.castOnStitches > 0 && it.totalRows > 0 })
+                for (construction in ConstructionType.entries) {
+                    for (neckline in NecklineType.entries) {
+                        totalCombinations++
+                        val res = PatternCalculator.calculate(
+                            SweaterProject(
+                                id = "${gender.name}-${size.name}-${construction.name}-${neckline.name}",
+                                name = "${gender.titleRu} ${size.euSize}",
+                                gender = gender,
+                                sizePreset = size,
+                                construction = construction,
+                                neckline = neckline,
+                                measurements = meas,
+                            )
+                        )
+                        assertTrue(
+                            "Unexpected warning for ${gender.name} ${size.euSize} $construction/$neckline: ${res.warnings.map { it.title + ": " + it.message }}",
+                            res.warnings.isEmpty(),
+                        )
+                        assertTrue(res.pieces.all { it.castOnStitches > 0 && it.totalRows > 0 })
+                    }
+                }
+            }
+        }
+        assertEquals(240, totalCombinations)
+
+        for (gender in GarmentGender.entries) {
+            val all = standardSizes.map { SizePresets.measurementsFor(it, gender) }
+            for (i in 1 until all.size) {
+                assertTrue(all[i].chestCircumferenceCm > all[i - 1].chestCircumferenceCm)
+                assertTrue(all[i].waistCircumferenceCm > all[i - 1].waistCircumferenceCm)
+                assertTrue(all[i].armholeDepthCm >= all[i - 1].armholeDepthCm)
+                assertTrue(all[i].shoulderWidthCm > all[i - 1].shoulderWidthCm)
+                assertTrue(all[i].upperArmCircumferenceCm > all[i - 1].upperArmCircumferenceCm)
             }
         }
 
-        val female58 = SizePresets.measurementsFor(SizePreset.XXXL, GarmentGender.FEMALE)
-        val male58 = SizePresets.measurementsFor(SizePreset.XXXL, GarmentGender.MALE)
-        assertTrue(male58.totalLengthCm > female58.totalLengthCm)
-        assertTrue(male58.sleeveLengthCm > female58.sleeveLengthCm)
-        assertTrue(male58.shoulderWidthCm > female58.shoulderWidthCm)
+        for (size in standardSizes) {
+            val f = SizePresets.measurementsFor(size, GarmentGender.FEMALE)
+            val m = SizePresets.measurementsFor(size, GarmentGender.MALE)
+            assertTrue("Male length should exceed female for ${size.euSize}", m.totalLengthCm > f.totalLengthCm)
+            assertTrue("Male sleeve should exceed female for ${size.euSize}", m.sleeveLengthCm > f.sleeveLengthCm)
+            assertTrue("Male shoulder should exceed female for ${size.euSize}", m.shoulderWidthCm > f.shoulderWidthCm)
+        }
+    }
 
-        val female60 = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.FEMALE)
-        val male60 = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.MALE)
-        assertTrue(male60.totalLengthCm > female60.totalLengthCm)
-        assertTrue(male60.sleeveLengthCm > female60.sleeveLengthCm)
-        assertTrue(male60.shoulderWidthCm > female60.shoulderWidthCm)
+    @Test
+    fun `normal real-world user measurements do not trigger false warnings`() {
+        val gauges = listOf(
+            Gauge(1.4, 2.0),
+            Gauge(2.0, 2.8),
+            Gauge(2.2, 3.0),
+            Gauge(2.8, 4.0),
+            Gauge(3.5, 5.0),
+        )
+        for (g in gauges) {
+            val res = PatternCalculator.calculate(
+                SweaterProject(
+                    id = "gauge-${g.stitchesPerCm}",
+                    name = "Gauge Test",
+                    gauge = g,
+                    measurements = SizePresets.measurementsFor(SizePreset.M, GarmentGender.FEMALE),
+                )
+            )
+            assertTrue("False warning for gauge $g: ${res.warnings.map { it.title }}", res.warnings.isEmpty())
+        }
+
+        val scenarios = listOf(
+            "Fitted XS Female" to SweaterProject(
+                id = "fit-xs-f",
+                name = "Fitted XS F",
+                gender = GarmentGender.FEMALE,
+                measurements = SizePresets.measurementsFor(SizePreset.XS, GarmentGender.FEMALE)
+                    .copy(easeCm = 4.0, sleeveEaseCm = 3.0),
+            ),
+            "Fitted S Male" to SweaterProject(
+                id = "fit-s-m",
+                name = "Fitted S M",
+                gender = GarmentGender.MALE,
+                measurements = SizePresets.measurementsFor(SizePreset.S, GarmentGender.MALE)
+                    .copy(easeCm = 6.0),
+            ),
+            "Oversize Drop-Shoulder" to SweaterProject(
+                id = "oversize-drop",
+                name = "Oversize Drop",
+                construction = ConstructionType.DROP_SHOULDER,
+                measurements = SizePresets.measurementsFor(SizePreset.M, GarmentGender.FEMALE)
+                    .copy(easeCm = 20.0, hemCircumferenceCm = 94.0),
+            ),
+            "Cropped Female S" to SweaterProject(
+                id = "cropped-s",
+                name = "Cropped S",
+                measurements = SizePresets.measurementsFor(SizePreset.S, GarmentGender.FEMALE)
+                    .copy(totalLengthCm = 46.0),
+            ),
+            "Relaxed Cap Female 60" to SweaterProject(
+                id = "relaxed-cap-60",
+                name = "Relaxed Cap 60",
+                measurements = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.FEMALE)
+                    .copy(sleeveCapHeightCm = 14.0),
+            ),
+        )
+        for ((label, project) in scenarios) {
+            val res = PatternCalculator.calculate(project)
+            assertTrue(
+                "False warning for '$label': ${res.warnings.map { it.title + ": " + it.message }}",
+                res.warnings.isEmpty(),
+            )
+        }
+
+        // Waist shaping enabled across all 16 standard presets (SET_IN)
+        for (size in SizePreset.entries.filter { it != SizePreset.CUSTOM }) {
+            for (gender in GarmentGender.entries) {
+                val res = PatternCalculator.calculate(
+                    SweaterProject(
+                        id = "waist-${gender.name}-${size.name}",
+                        name = "Waist",
+                        gender = gender,
+                        construction = ConstructionType.SET_IN,
+                        measurements = SizePresets.measurementsFor(size, gender).copy(useWaistShaping = true),
+                    )
+                )
+                assertTrue(
+                    "False warning with waist shaping for ${gender.name} ${size.euSize}: ${res.warnings.map { it.title }}",
+                    res.warnings.isEmpty(),
+                )
+            }
+        }
     }
 
     @Test
