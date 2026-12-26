@@ -110,7 +110,7 @@ class ProjectRepository(private val context: Context) {
             construction = ConstructionType.SET_IN,
             neckline = NecklineType.ROUND,
             knittingMode = mode,
-            sizePreset = SizePreset.M,
+            sizePreset = SizePreset.CUSTOM,
             gauge = Gauge(2.2, 3.0),
             measurements = SizePresets.measurementsFor(SizePreset.M),
         )

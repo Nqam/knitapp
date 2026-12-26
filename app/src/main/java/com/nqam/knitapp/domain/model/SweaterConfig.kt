@@ -72,6 +72,7 @@ enum class SizePreset(
     val titleRu: String,
     val euSize: String,
 ) {
+    CUSTOM("Свой размер", "—"),
     XS("XS", "42"),
     S("S", "44"),
     M("M", "46–48"),
@@ -80,7 +81,6 @@ enum class SizePreset(
     XXL("XXL", "56"),
     XXXL("3XL", "58"),
     XXXXL("4XL", "60"),
-    CUSTOM("Свои мерки", "—"),
 }
 
 @Serializable
@@ -148,7 +148,7 @@ data class SweaterProject(
     val neckline: NecklineType = NecklineType.ROUND,
     val knittingMode: KnittingMode = KnittingMode.BOTH,
     val gender: GarmentGender = GarmentGender.FEMALE,
-    val sizePreset: SizePreset = SizePreset.M,
+    val sizePreset: SizePreset = SizePreset.CUSTOM,
     val gauge: Gauge = Gauge(),
     val measurements: BodyMeasurements = BodyMeasurements(),
     val trackerRows: Map<String, Int> = emptyMap(),

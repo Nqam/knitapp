@@ -424,4 +424,12 @@ class PatternCalculatorTest {
         assertTrue(res.warnings.all { it.consequences.isNotBlank() })
         assertTrue(res.warnings.all { it.recommendation.isNotBlank() })
     }
+
+    @Test
+    fun `custom size preset is first and default`() {
+        assertEquals(SizePreset.CUSTOM, SizePreset.entries.first())
+        assertEquals("Свой размер", SizePreset.CUSTOM.titleRu)
+        val defaultProject = SweaterProject(id = "default-check", name = "Default Check")
+        assertEquals(SizePreset.CUSTOM, defaultProject.sizePreset)
+    }
 }

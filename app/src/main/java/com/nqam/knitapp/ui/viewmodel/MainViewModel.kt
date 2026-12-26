@@ -73,7 +73,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeProject = MutableStateFlow(
         SweaterProject(
             id = "loading",
-            name = "Классический свитер M",
+            name = "Классический свитер",
+            sizePreset = SizePreset.CUSTOM,
             measurements = SizePresets.measurementsFor(SizePreset.M),
         )
     )
