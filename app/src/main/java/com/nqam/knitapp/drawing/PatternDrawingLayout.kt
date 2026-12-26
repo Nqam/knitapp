@@ -65,7 +65,7 @@ object PatternDrawingLayout {
     ): DrawingLayoutMetrics {
         val effectiveScale = (min(boundsW, boundsH) / 380f).coerceIn(0.62f, 1.25f) * textScale
         val padX = max(84f * effectiveScale, boundsW * 0.155f)
-        val padTop = max(76f * effectiveScale, 68f)
+        val padTop = max(84f * effectiveScale, 76f)
         val padBottom = max(34f * effectiveScale, 30f)
         val availW = (boundsW - 2f * padX).coerceAtLeast(40f)
         val availH = (boundsH - padTop - padBottom).coerceAtLeast(40f)

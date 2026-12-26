@@ -98,6 +98,95 @@ class PieceSplitterTest {
     }
 
     @Test
+    fun `3-part front and back split re-dimensions every part cleanly without leaking middle dimensions onto side parts`() {
+        val base = PatternCalculator.calculate(wideProject())
+        val origBack = base.basePieces.first { it.id == "back" }
+        val origFront = base.basePieces.first { it.id == "front" }
+
+        // Classic 1/3 and 2/3 cuts (outside the neckline) + narrow outer cuts inside armhole/shoulder
+        val cutSets = listOf(
+            listOf(origBack.maxStitches / 3, (origBack.maxStitches * 2) / 3),
+            listOf(28, origBack.maxStitches - 28),
+        )
+
+        for (cuts in cutSets) {
+            val res = PatternCalculator.calculate(
+                wideProject(
+                    pieceSplitLines = mapOf(
+                        "back" to cuts,
+                        "front" to cuts,
+                        "sleeve" to listOf(90),
+                    )
+                )
+            )
+
+            for (prefixId in listOf("back", "front")) {
+                val p1 = res.pieces.first { it.id == "${prefixId}_part1" }
+                val p2 = res.pieces.first { it.id == "${prefixId}_part2" }
+                val p3 = res.pieces.first { it.id == "${prefixId}_part3" }
+                val isFront = prefixId == "front"
+
+                // Part 1 (left) & Part 3 (right): no neckline/depth leak, own height & seam & shoulder/outer chain
+                for ((part, seamPrefix) in listOf(p1 to "Шов П (+1п)", p3 to "Шов Л (+1п)")) {
+                    assertTrue(
+                        "${part.id} should not contain neckline width 'Горл.'",
+                        part.annotations.none { it.prefix.startsWith("Горл.") },
+                    )
+                    assertTrue(
+                        "${part.id} should not contain neckline depth 'Вырез'/'Росток'",
+                        part.annotations.none { it.prefix.startsWith("Вырез") || it.prefix.startsWith("Росток") },
+                    )
+                    assertTrue(part.annotations.any { it.prefix.startsWith("Низ ч.${part.partNumber}") })
+                    assertTrue(part.annotations.any { it.prefix.startsWith("Шир. ч.${part.partNumber}") })
+                    assertTrue(part.annotations.any { it.prefix == seamPrefix })
+                    assertTrue(part.annotations.any { it.prefix == "Рез." })
+                    assertTrue(part.annotations.any { it.prefix == "Тело" })
+                    assertTrue(part.annotations.any { it.prefix == "Пройма" })
+                    assertTrue(part.annotations.any { it.prefix.startsWith("Высота ч.${part.partNumber}") })
+                    if (cuts[0] >= 28) {
+                        assertTrue(
+                            "${part.id} should have shoulder annotation",
+                            part.annotations.any { it.orientation == AnnotationOrientation.HORIZONTAL_TOP && it.prefix.startsWith("Плечо") },
+                        )
+                    }
+                }
+
+                // Part 2 (middle): has neckline, depth, rib, both seams, bottom, max width, height
+                assertTrue(p2.annotations.any { it.orientation == AnnotationOrientation.HORIZONTAL_TOP && it.prefix == "Горл." })
+                assertTrue(
+                    p2.annotations.any {
+                        it.orientation == AnnotationOrientation.INTERNAL_VERTICAL &&
+                            it.prefix == (if (isFront) "Вырез" else "Росток")
+                    }
+                )
+                assertTrue(p2.annotations.any { it.prefix == "Рез." })
+                assertTrue(p2.annotations.any { it.prefix == "Шов Л (+1п)" })
+                assertTrue(p2.annotations.any { it.prefix == "Шов П (+1п)" })
+                assertTrue(p2.annotations.any { it.prefix == "Низ ч.2" })
+                assertTrue(p2.annotations.any { it.prefix == "Шир. ч.2" })
+            }
+
+            // All split parts across back, front, sleeve: every annotation strictly within [0..maxWidthCm] x [0..maxHeightCm] and non-degenerate
+            for (part in res.pieces.filter { it.isSplitPart }) {
+                for (ann in part.annotations) {
+                    assertTrue(
+                        "X out of bounds on ${part.id}: ${ann.prefix} (${ann.start.xCm}..${ann.end.xCm} vs ${part.maxWidthCm})",
+                        ann.start.xCm >= -1e-2 && ann.end.xCm >= -1e-2 &&
+                            ann.start.xCm <= part.maxWidthCm + 1e-2 && ann.end.xCm <= part.maxWidthCm + 1e-2,
+                    )
+                    assertTrue(
+                        "Y out of bounds on ${part.id}: ${ann.prefix} (${ann.start.yCm}..${ann.end.yCm} vs ${part.maxHeightCm})",
+                        ann.start.yCm >= -1e-2 && ann.end.yCm >= -1e-2 &&
+                            ann.start.yCm <= part.maxHeightCm + 1e-2 && ann.end.yCm <= part.maxHeightCm + 1e-2,
+                    )
+                    val len = kotlin.math.hypot(ann.end.xCm - ann.start.xCm, ann.end.yCm - ann.start.yCm)
+                    assertTrue("Zero-length annotation on ${part.id}: ${ann.prefix}", len > 0.2)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `split 2-part and 3-part pieces with maximized per-piece PDF scaling stay inside A4 bounds without overlaps`() {
         val left = 36f
         val top = 84f
@@ -113,7 +202,8 @@ class PieceSplitterTest {
                     wideProject(
                         pieceSplitLines = mapOf(
                             "back" to listOf(85, 170),
-                            "front" to listOf(125),
+                            "front" to listOf(85, 170),
+                            "sleeve" to listOf(90),
                         ),
                         construction = construction,
                         neckline = neckline,

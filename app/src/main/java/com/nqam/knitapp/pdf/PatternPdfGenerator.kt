@@ -172,7 +172,7 @@ object PatternPdfGenerator {
         val sizeLabel = if (proj.sizePreset != SizePreset.CUSTOM) {
             "${proj.sizePreset.titleRu} (${proj.sizePreset.euSize})"
         } else {
-            "Свои мерки"
+            SizePreset.CUSTOM.titleRu
         }
         drawHeader(
             canvas,
