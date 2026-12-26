@@ -1,5 +1,14 @@
 package com.nqam.knitapp.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -470,6 +479,16 @@ private fun DesignerInputPanel(
                 }
             }
 
+            if (proj.knittingMode == KnittingMode.MACHINE && pattern.hasMachineOversizedPiece) {
+                MachineVerticalSplitCard(
+                    maxWidthStitches = pattern.maxUnSplitWidthStitches,
+                    oversizedTitles = pattern.oversizedPieceTitles,
+                    configuredSplitColumn = proj.machineVerticalSplitColumn,
+                    effectiveSplitColumn = pattern.effectiveMachineSplitColumn ?: (pattern.maxUnSplitWidthStitches / 2),
+                    onSplitColumnChange = viewModel::setMachineVerticalSplitColumn,
+                )
+            }
+
             HorizontalDivider()
 
             Row(
@@ -859,4 +878,117 @@ private fun SectionTitle(text: String) {
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
     )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MachineVerticalSplitCard(
+    maxWidthStitches: Int,
+    oversizedTitles: List<String>,
+    configuredSplitColumn: Int?,
+    effectiveSplitColumn: Int,
+    onSplitColumnChange: (Int?) -> Unit,
+) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    var textValue by remember {
+        mutableStateOf((configuredSplitColumn ?: effectiveSplitColumn).toString())
+    }
+    LaunchedEffect(configuredSplitColumn, effectiveSplitColumn) {
+        val target = (configuredSplitColumn ?: effectiveSplitColumn).toString()
+        if (textValue.toIntOrNull() != target.toIntOrNull()) {
+            textValue = target
+        }
+    }
+
+    val part1 = effectiveSplitColumn
+    val part2 = (maxWidthStitches - effectiveSplitColumn).coerceAtLeast(1)
+    val invalidBalance = part1 > 200 || part2 > 200
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (invalidBalance) {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+            },
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Вертикальное разделение полотна (> 200 петель)",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "Детали (${oversizedTitles.joinToString(", ")}, макс. $maxWidthStitches п.) шире игольницы 200 игл. " +
+                    "Укажите номер вертикального ряда, после которого остальные ряды отсекаются во 2-ю часть:",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedTextField(
+                value = textValue,
+                onValueChange = { raw ->
+                    val filtered = raw.filter { it.isDigit() }
+                    textValue = filtered
+                    if (filtered.isEmpty()) {
+                        onSplitColumnChange(null)
+                    } else {
+                        filtered.toIntOrNull()?.let { col ->
+                            if (col >= 1) onSplitColumnChange(col)
+                        }
+                    }
+                },
+                label = { Text("Номер вертикального ряда разделения") },
+                suffix = { Text("ряд") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            scope.launch { bringIntoViewRequester.bringIntoView() }
+                        }
+                    },
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val centerCol = (maxWidthStitches / 2).coerceAtLeast(1)
+                FilterChip(
+                    selected = effectiveSplitColumn == centerCol,
+                    onClick = {
+                        textValue = centerCol.toString()
+                        onSplitColumnChange(centerCol)
+                    },
+                    label = { Text("По центру ($centerCol)") },
+                )
+                if (maxWidthStitches > 200) {
+                    FilterChip(
+                        selected = effectiveSplitColumn == 200,
+                        onClick = {
+                            textValue = "200"
+                            onSplitColumnChange(200)
+                        },
+                        label = { Text("На 200-м ряду") },
+                    )
+                }
+            }
+            Text(
+                text = "Часть 1 (левая): $part1 п. • Часть 2 (правая): $part2 п. (2-я часть выносится на отдельный лист в PDF)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
 }

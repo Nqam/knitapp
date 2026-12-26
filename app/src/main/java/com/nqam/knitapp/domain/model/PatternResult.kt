@@ -115,6 +115,7 @@ data class PiecePattern(
     val checkpoints: List<ControlCheckpoint>,
     val summaryNotes: List<String>,
     val highlightTargets: Map<MeasurementField, List<HighlightOverlay>> = emptyMap(),
+    val isSplitPart: Boolean = false,
 )
 
 data class CalculatedPattern(
@@ -125,4 +126,8 @@ data class CalculatedPattern(
     val estimatedTotalStitchesArea: Long,
     val armholePerimeterCm: Double? = null,
     val sleeveCapPerimeterCm: Double? = null,
+    val hasMachineOversizedPiece: Boolean = false,
+    val maxUnSplitWidthStitches: Int = 0,
+    val effectiveMachineSplitColumn: Int? = null,
+    val oversizedPieceTitles: List<String> = emptyList(),
 )

@@ -106,7 +106,7 @@ object PatternDrawingRenderer {
         val aspect = bounds.width() / bounds.height().coerceAtLeast(1f)
         val cols = when {
             pieces.size == 1 -> 1
-            aspect >= 1.45f && pieces.size == 3 -> 3
+            aspect >= 1.45f && pieces.size >= 3 -> 3
             aspect <= 0.72f && bounds.width() < 700f -> 1
             else -> 2
         }
@@ -268,15 +268,17 @@ object PatternDrawingRenderer {
             canvas.drawPath(path, strokePaint)
         }
 
-        // Center symmetry axis
-        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.centerAxis
-            this.style = Paint.Style.STROKE
-            strokeWidth = 1.0f * textScale.coerceAtLeast(0.8f)
-            pathEffect = DashPathEffect(floatArrayOf(7f * textScale, 5f * textScale), 0f)
+        // Center symmetry axis (only for unsplit symmetric pieces)
+        if (!piece.isSplitPart) {
+            val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.centerAxis
+                this.style = Paint.Style.STROKE
+                strokeWidth = 1.0f * textScale.coerceAtLeast(0.8f)
+                pathEffect = DashPathEffect(floatArrayOf(7f * textScale, 5f * textScale), 0f)
+            }
+            val centerX = toScreenX(piece.maxWidthCm / 2.0)
+            canvas.drawLine(centerX, originBottomY + 4f, centerX, originBottomY - drawH - 4f, axisPaint)
         }
-        val centerX = toScreenX(piece.maxWidthCm / 2.0)
-        canvas.drawLine(centerX, originBottomY + 4f, centerX, originBottomY - drawH - 4f, axisPaint)
 
         // Internal construction guides
         val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

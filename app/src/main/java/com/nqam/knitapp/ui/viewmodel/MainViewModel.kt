@@ -172,6 +172,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateActiveProject { it.copy(knittingMode = mode) }
     }
 
+    fun setMachineVerticalSplitColumn(column: Int?) {
+        updateActiveProject { it.copy(machineVerticalSplitColumn = column) }
+    }
+
     fun updateGauge(gauge: Gauge) {
         updateActiveProject { it.copy(gauge = gauge) }
     }

@@ -98,7 +98,7 @@ object PatternPdfGenerator {
         }
 
         // 3..N Technical Schematics: one full A4 page per piece with uniform physical scale
-        val mainPieces = pattern.pieces.filter { it.id != "collar" }
+        val mainPieces = pattern.pieces.filter { !it.id.startsWith("collar") }
         val rectW = (PAGE_W - 2 * MARGIN)
         val rectH = (PAGE_H - 40f) - (MARGIN + 48f)
         val maxMainW = mainPieces.maxOfOrNull { it.maxWidthCm }?.coerceAtLeast(10.0) ?: 50.0
@@ -113,7 +113,7 @@ object PatternPdfGenerator {
 
         for (piece in pattern.pieces) {
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
-            val forcedScale = if (piece.id == "collar") null else uniformPxPerCm
+            val forcedScale = if (piece.id.startsWith("collar")) null else uniformPxPerCm
             drawSinglePiecePage(
                 canvas = page.canvas,
                 piece = piece,
@@ -296,6 +296,13 @@ object PatternPdfGenerator {
                 "длина оката ${f1(pattern.sleeveCapPerimeterCm)} см (посадка ${if (ease >= 0) "+" else ""}${f1(ease)} см)."
             val lines = drawWrappedText(canvas, fitText, MARGIN, y, PAGE_W - 2 * MARGIN, valuePaint, 13f)
             y += lines * 13f + 8f
+        }
+
+        if (pattern.hasMachineOversizedPiece && pattern.effectiveMachineSplitColumn != null && y < PAGE_H - 110f) {
+            val splitMsg = "Вертикальное разделение для машины (> 200 п.): после ${pattern.effectiveMachineSplitColumn}-го вертикального ряда — " +
+                "каждая широкая деталь разделена на 2 части и вынесена на отдельные листы чертежей и инструкций."
+            val sLines = drawWrappedText(canvas, splitMsg, MARGIN, y, PAGE_W - 2 * MARGIN, valuePaint, 12.5f)
+            y += sLines * 12.5f + 6f
         }
 
         if (proj.notes.isNotBlank()) {

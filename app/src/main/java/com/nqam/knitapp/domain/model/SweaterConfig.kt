@@ -152,6 +152,7 @@ data class SweaterProject(
     val gauge: Gauge = Gauge(),
     val measurements: BodyMeasurements = BodyMeasurements(),
     val trackerRows: Map<String, Int> = emptyMap(),
+    val machineVerticalSplitColumn: Int? = null,
 )
 
 @Serializable
