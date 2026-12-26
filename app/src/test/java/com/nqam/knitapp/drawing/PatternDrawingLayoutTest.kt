@@ -77,6 +77,9 @@ class PatternDrawingLayoutTest {
                             val drawH = piece.maxHeightCm.toFloat() * pxPerCm
                             val originX = left + (boundsW - drawW) / 2f
                             val originBottomY = top + metrics.padTop + (metrics.availH - drawH) / 2f + drawH
+                            val pieceLeftX = originX
+                            val pieceRightX = originX + drawW
+                            val pieceTopY = originBottomY - drawH
 
                             fun sx(xCm: Double) = originX + xCm.toFloat() * pxPerCm
                             fun sy(yCm: Double) = originBottomY - yCm.toFloat() * pxPerCm
@@ -113,17 +116,18 @@ class PatternDrawingLayoutTest {
                                         )
                                     }
                                     AnnotationOrientation.HORIZONTAL_TOP -> {
-                                        val ly = (min(y1, y2) - off).coerceAtLeast(top + 36f * eff.coerceAtLeast(0.85f) + pillH / 2f)
+                                        val ly = (min(pieceTopY, min(y1, y2)) - off).coerceAtLeast(top + 36f * eff.coerceAtLeast(0.85f) + pillH / 2f)
                                         PatternDrawingLayout.placeLabel(
                                             (x1 + x2) / 2f, ly, pillW, pillH, 0f, -(pillH + 3f), clipBounds, placed,
                                         )
                                     }
                                     AnnotationOrientation.VERTICAL_LEFT -> {
-                                        val lx = (min(x1, x2) - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
+                                        val refLeftX = min(pieceLeftX, min(x1, x2))
+                                        val lx = (refLeftX - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
                                         val segLen = abs(y2 - y1)
                                         val midY = (y1 + y2) / 2f
                                         if (segLen < pillW + 4f) {
-                                            val outerX = (min(x1, x2) - maxLeftOff * eff - 7f * eff).coerceAtLeast(clipBounds.left + pillW + 4f)
+                                            val outerX = (refLeftX - maxLeftOff * eff - 7f * eff).coerceAtLeast(clipBounds.left + pillW + 4f)
                                             PatternDrawingLayout.placeLabel(
                                                 outerX - pillW / 2f, midY, pillW, pillH, 0f, pillH + 3f, clipBounds, placed,
                                             )
@@ -134,11 +138,12 @@ class PatternDrawingLayoutTest {
                                         }
                                     }
                                     AnnotationOrientation.VERTICAL_RIGHT -> {
-                                        val lx = (max(x1, x2) + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
+                                        val refRightX = max(pieceRightX, max(x1, x2))
+                                        val lx = (refRightX + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
                                         val segLen = abs(y2 - y1)
                                         val midY = (y1 + y2) / 2f
                                         if (segLen < pillW + 4f) {
-                                            val outerX = (max(x1, x2) + maxRightOff * eff + 7f * eff).coerceAtMost(clipBounds.right - pillW - 4f)
+                                            val outerX = (refRightX + maxRightOff * eff + 7f * eff).coerceAtMost(clipBounds.right - pillW - 4f)
                                             PatternDrawingLayout.placeLabel(
                                                 outerX + pillW / 2f, midY, pillW, pillH, 0f, -(pillH + 3f), clipBounds, placed,
                                             )

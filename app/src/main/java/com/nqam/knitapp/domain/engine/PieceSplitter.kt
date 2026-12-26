@@ -527,14 +527,15 @@ object PieceSplitter {
                 offsetMm: Float,
                 prefix: String,
                 field: MeasurementField? = null,
+                xEndLocal: Double = xLocal,
             ) {
-                if (y2 - y1 <= 0.3) return
+                val segRows = rowAt(y2) - rowAt(y1)
+                if (y2 - y1 <= 0.15 || segRows <= 0) return
                 val segCm = y2 - y1
-                val segRows = (rowAt(y2) - rowAt(y1)).coerceAtLeast(1)
                 annotations.add(
                     DimensionAnnotation(
                         start = Point2D(xLocal, y1),
-                        end = Point2D(xLocal, y2),
+                        end = Point2D(xEndLocal, y2),
                         labelCm = "${f1(segCm)} см",
                         labelStitchesOrRows = "$segRows р.",
                         orientation = orientation,
@@ -545,40 +546,60 @@ object PieceSplitter {
                 )
             }
 
+            fun contourEdgeAt(yLoc: Double, isRightEdge: Boolean, fallbackX: Double): Double {
+                val span = horizontalSpanAtY(localPoly, yLoc) ?: return fallbackX
+                return if (isRightEdge) span.second else span.first
+            }
+
             fun addOuterVerticalChain(xLocal: Double, orientation: AnnotationOrientation) {
+                val isRightEdge = orientation == AnnotationOrientation.VERTICAL_RIGHT
                 when {
                     origFeatures.isBody -> {
                         val hemLoc = ((origFeatures.hemRibEndY ?: 0.0) - yShift).coerceIn(0.0, partHeightCm)
                         val armStartLoc = ((origFeatures.armholeStartY ?: partHeightCm) - yShift).coerceIn(hemLoc, partHeightCm)
                         val armEndLoc = ((origFeatures.armholeEndY ?: partHeightCm) - yShift).coerceIn(armStartLoc, partHeightCm)
+                        val armEndX = contourEdgeAt(armEndLoc, isRightEdge, xLocal)
+                        val topX = contourEdgeAt(partHeightCm, isRightEdge, armEndX)
                         addVerticalSegment(xLocal, 0.0, hemLoc, orientation, 14f, "Рез.", MeasurementField.HEM_RIB_HEIGHT)
                         addVerticalSegment(xLocal, hemLoc, armStartLoc, orientation, 14f, "Тело")
                         addVerticalSegment(
-                            xLocal,
-                            armStartLoc,
-                            armEndLoc,
-                            orientation,
-                            14f,
-                            origFeatures.armholePrefix.ifBlank { "Пройма" },
-                            MeasurementField.ARMHOLE_DEPTH,
+                            xLocal = xLocal,
+                            y1 = armStartLoc,
+                            y2 = armEndLoc,
+                            orientation = orientation,
+                            offsetMm = 14f,
+                            prefix = origFeatures.armholePrefix.ifBlank { "Пройма" },
+                            field = MeasurementField.ARMHOLE_DEPTH,
+                            xEndLocal = armEndX,
                         )
                         if (origFeatures.hasShoulderSlope) {
-                            addVerticalSegment(xLocal, armEndLoc, partHeightCm, orientation, 14f, "Скос", MeasurementField.SHOULDER_SLOPE)
+                            addVerticalSegment(
+                                xLocal = armEndX,
+                                y1 = armEndLoc,
+                                y2 = partHeightCm,
+                                orientation = orientation,
+                                offsetMm = 14f,
+                                prefix = "Скос",
+                                field = MeasurementField.SHOULDER_SLOPE,
+                                xEndLocal = topX,
+                            )
                         }
                     }
                     origFeatures.isSleeve -> {
                         val cuffLoc = ((origFeatures.hemRibEndY ?: 0.0) - yShift).coerceIn(0.0, partHeightCm)
                         val capStartLoc = ((origFeatures.armholeStartY ?: partHeightCm) - yShift).coerceIn(cuffLoc, partHeightCm)
+                        val topX = contourEdgeAt(partHeightCm, isRightEdge, xLocal)
                         addVerticalSegment(xLocal, 0.0, cuffLoc, orientation, 14f, "Манж.", MeasurementField.CUFF_RIB_HEIGHT)
                         addVerticalSegment(xLocal, cuffLoc, capStartLoc, orientation, 14f, "Скос")
                         addVerticalSegment(
-                            xLocal,
-                            capStartLoc,
-                            partHeightCm,
-                            orientation,
-                            14f,
-                            origFeatures.armholePrefix.ifBlank { "Окат" },
-                            MeasurementField.SLEEVE_CAP_HEIGHT,
+                            xLocal = xLocal,
+                            y1 = capStartLoc,
+                            y2 = partHeightCm,
+                            orientation = orientation,
+                            offsetMm = 14f,
+                            prefix = origFeatures.armholePrefix.ifBlank { "Окат" },
+                            field = MeasurementField.SLEEVE_CAP_HEIGHT,
+                            xEndLocal = topX,
                         )
                     }
                     origFeatures.isCollar -> {
@@ -594,12 +615,72 @@ object PieceSplitter {
                 }
             }
 
-            fun cutAboveSeamPrefix(cutXOrigCm: Double): String {
+            fun addAboveSeamVerticalSegments(
+                xLocal: Double,
+                seamMaxY: Double,
+                cutXOrigCm: Double,
+                orientation: AnnotationOrientation,
+                sideSuffix: String,
+            ) {
+                if (partHeightCm <= seamMaxY + 0.15) return
                 val insideNeck = origFeatures.neckInterval?.let { cutXOrigCm > it.first + 0.35 && cutXOrigCm < it.second - 0.35 } == true
-                return when {
-                    insideNeck -> origFeatures.neckDepthAnn?.prefix?.ifBlank { "Вырез" } ?: "Вырез"
-                    origFeatures.isSleeve -> "Окат"
-                    else -> "Скос"
+                if (insideNeck) {
+                    val neckPrefix = origFeatures.neckDepthAnn?.prefix?.ifBlank { "Вырез" } ?: "Вырез"
+                    addVerticalSegment(xLocal, seamMaxY, partHeightCm, orientation, 14f, "$neckPrefix$sideSuffix", origFeatures.neckDepthAnn?.field)
+                    return
+                }
+                when {
+                    origFeatures.isBody -> {
+                        val armStartLoc = ((origFeatures.armholeStartY ?: partHeightCm) - yShift).coerceIn(0.0, partHeightCm)
+                        val armEndLoc = ((origFeatures.armholeEndY ?: partHeightCm) - yShift).coerceIn(armStartLoc, partHeightCm)
+                        if (seamMaxY < armStartLoc - 0.15) {
+                            addVerticalSegment(xLocal, seamMaxY, min(armStartLoc, partHeightCm), orientation, 14f, "Тело")
+                        }
+                        val armFrom = max(seamMaxY, armStartLoc)
+                        val armTo = min(armEndLoc, partHeightCm)
+                        if (armFrom < armTo - 0.15) {
+                            addVerticalSegment(
+                                xLocal,
+                                armFrom,
+                                armTo,
+                                orientation,
+                                14f,
+                                origFeatures.armholePrefix.ifBlank { "Пройма" },
+                                MeasurementField.ARMHOLE_DEPTH,
+                            )
+                        }
+                        val slopeFrom = max(seamMaxY, armEndLoc)
+                        if (origFeatures.hasShoulderSlope && slopeFrom < partHeightCm - 0.15) {
+                            addVerticalSegment(
+                                xLocal,
+                                slopeFrom,
+                                partHeightCm,
+                                orientation,
+                                14f,
+                                "Скос$sideSuffix",
+                                MeasurementField.SHOULDER_SLOPE,
+                            )
+                        }
+                    }
+                    origFeatures.isSleeve -> {
+                        val capStartLoc = ((origFeatures.armholeStartY ?: partHeightCm) - yShift).coerceIn(0.0, partHeightCm)
+                        if (seamMaxY < capStartLoc - 0.15) {
+                            addVerticalSegment(xLocal, seamMaxY, min(capStartLoc, partHeightCm), orientation, 14f, "Скос")
+                        }
+                        val capFrom = max(seamMaxY, capStartLoc)
+                        if (capFrom < partHeightCm - 0.15) {
+                            addVerticalSegment(
+                                xLocal,
+                                capFrom,
+                                partHeightCm,
+                                orientation,
+                                14f,
+                                origFeatures.armholePrefix.ifBlank { "Окат" },
+                                MeasurementField.SLEEVE_CAP_HEIGHT,
+                            )
+                        }
+                    }
+                    else -> Unit
                 }
             }
 
@@ -608,15 +689,13 @@ object PieceSplitter {
             } else if (!hasRightSeam) {
                 // Rightmost piece with left seam only
                 addVerticalSegment(0.0, leftSeamMinY, leftSeamMaxY, AnnotationOrientation.VERTICAL_LEFT, 14f, "Шов Л (+1п)")
-                if (partHeightCm > leftSeamMaxY + 0.3) {
-                    addVerticalSegment(0.0, leftSeamMaxY, partHeightCm, AnnotationOrientation.VERTICAL_LEFT, 14f, cutAboveSeamPrefix(xLeftCm))
-                }
+                addAboveSeamVerticalSegments(0.0, leftSeamMaxY, xLeftCm, AnnotationOrientation.VERTICAL_LEFT, "")
             } else {
                 // Middle piece: left inner breakdown + left outer seam
                 when {
                     origFeatures.isBody -> {
                         val hemLoc = ((origFeatures.hemRibEndY ?: 0.0) - yShift).coerceIn(0.0, leftSeamMaxY)
-                        if (hemLoc > 0.3) {
+                        if (hemLoc > 0.15) {
                             addVerticalSegment(0.0, 0.0, hemLoc, AnnotationOrientation.VERTICAL_LEFT, 14f, "Рез.", MeasurementField.HEM_RIB_HEIGHT)
                         }
                         val neckOverlap = origFeatures.neckInterval?.let { clipHorizontalSegment(it.first, it.second) } != null
@@ -628,15 +707,13 @@ object PieceSplitter {
                         } else {
                             addVerticalSegment(0.0, hemLoc, leftSeamMaxY, AnnotationOrientation.VERTICAL_LEFT, 14f, "Полотно")
                         }
-                        if (partHeightCm > leftSeamMaxY + 0.3) {
-                            addVerticalSegment(0.0, leftSeamMaxY, partHeightCm, AnnotationOrientation.VERTICAL_LEFT, 14f, "${cutAboveSeamPrefix(xLeftCm)} Л")
-                        }
+                        addAboveSeamVerticalSegments(0.0, leftSeamMaxY, xLeftCm, AnnotationOrientation.VERTICAL_LEFT, " Л")
                         addVerticalSegment(0.0, leftSeamMinY, leftSeamMaxY, AnnotationOrientation.VERTICAL_LEFT, 32f, "Шов Л (+1п)")
                     }
                     origFeatures.isSleeve -> {
                         val cuffLoc = ((origFeatures.hemRibEndY ?: 0.0) - yShift).coerceIn(0.0, leftSeamMaxY)
                         val capStartLoc = ((origFeatures.armholeStartY ?: leftSeamMaxY) - yShift).coerceIn(cuffLoc, leftSeamMaxY)
-                        if (cuffLoc > 0.3) {
+                        if (cuffLoc > 0.15) {
                             addVerticalSegment(0.0, 0.0, cuffLoc, AnnotationOrientation.VERTICAL_LEFT, 14f, "Манж.", MeasurementField.CUFF_RIB_HEIGHT)
                         }
                         addVerticalSegment(0.0, cuffLoc, capStartLoc, AnnotationOrientation.VERTICAL_LEFT, 14f, "Полотно")
@@ -649,9 +726,7 @@ object PieceSplitter {
                             origFeatures.armholePrefix.ifBlank { "Окат" },
                             MeasurementField.SLEEVE_CAP_HEIGHT,
                         )
-                        if (partHeightCm > leftSeamMaxY + 0.3) {
-                            addVerticalSegment(0.0, leftSeamMaxY, partHeightCm, AnnotationOrientation.VERTICAL_LEFT, 14f, "Верх Л")
-                        }
+                        addAboveSeamVerticalSegments(0.0, leftSeamMaxY, xLeftCm, AnnotationOrientation.VERTICAL_LEFT, " Л")
                         addVerticalSegment(0.0, leftSeamMinY, leftSeamMaxY, AnnotationOrientation.VERTICAL_LEFT, 32f, "Шов Л (+1п)")
                     }
                     else -> {
@@ -665,21 +740,12 @@ object PieceSplitter {
             } else if (!hasLeftSeam) {
                 // Leftmost piece with right seam only
                 addVerticalSegment(partWidthCm, rightSeamMinY, rightSeamMaxY, AnnotationOrientation.VERTICAL_RIGHT, 14f, "Шов П (+1п)")
-                if (partHeightCm > rightSeamMaxY + 0.3) {
-                    addVerticalSegment(partWidthCm, rightSeamMaxY, partHeightCm, AnnotationOrientation.VERTICAL_RIGHT, 14f, cutAboveSeamPrefix(xRightCm))
-                }
+                addAboveSeamVerticalSegments(partWidthCm, rightSeamMaxY, xRightCm, AnnotationOrientation.VERTICAL_RIGHT, "")
             } else {
-                // Middle piece right side: seam (+ above-seam drop if any) + full height
-                val seamCoversFullHeight = rightSeamMinY <= 0.1 && abs(rightSeamMaxY - partHeightCm) <= 0.3
-                if (seamCoversFullHeight) {
-                    addVerticalSegment(partWidthCm, rightSeamMinY, rightSeamMaxY, AnnotationOrientation.VERTICAL_RIGHT, 14f, "Шов П (+1п)")
-                } else {
-                    addVerticalSegment(partWidthCm, rightSeamMinY, rightSeamMaxY, AnnotationOrientation.VERTICAL_RIGHT, 14f, "Шов П (+1п)")
-                    if (partHeightCm > rightSeamMaxY + 0.3) {
-                        addVerticalSegment(partWidthCm, rightSeamMaxY, partHeightCm, AnnotationOrientation.VERTICAL_RIGHT, 14f, "${cutAboveSeamPrefix(xRightCm)} П")
-                    }
-                    addVerticalSegment(partWidthCm, 0.0, partHeightCm, AnnotationOrientation.VERTICAL_RIGHT, 32f, "Высота ч.$partNumber")
-                }
+                // Middle piece right side: seam (+ above-seam segments if any) + full height
+                addVerticalSegment(partWidthCm, rightSeamMinY, rightSeamMaxY, AnnotationOrientation.VERTICAL_RIGHT, 14f, "Шов П (+1п)")
+                addAboveSeamVerticalSegments(partWidthCm, rightSeamMaxY, xRightCm, AnnotationOrientation.VERTICAL_RIGHT, " П")
+                addVerticalSegment(partWidthCm, 0.0, partHeightCm, AnnotationOrientation.VERTICAL_RIGHT, 32f, "Высота ч.$partNumber")
             }
 
             val partCheckpoints = checkpointsSplit

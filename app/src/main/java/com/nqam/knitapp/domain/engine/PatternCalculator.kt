@@ -869,7 +869,10 @@ object PatternCalculator {
             ),
             DimensionAnnotation(
                 start = Point2D(cx + halfBody, armholeStartCm),
-                end = Point2D(cx + halfBody, if (construction == ConstructionType.RAGLAN) totalHeightCm else shoulderOuterY),
+                end = Point2D(
+                    if (construction == ConstructionType.RAGLAN) cx + halfNeck else cx + topHalfWidth,
+                    if (construction == ConstructionType.RAGLAN) totalHeightCm else shoulderOuterY,
+                ),
                 labelCm = "${f1(if (construction == ConstructionType.RAGLAN) totalHeightCm - armholeStartCm else armholeOnlyCm)} см",
                 labelStitchesOrRows = "$armholeRows р.",
                 orientation = AnnotationOrientation.VERTICAL_RIGHT,
@@ -912,12 +915,25 @@ object PatternCalculator {
             ),
         )
 
+        if (armholeIndentStsPerSide > 0 && armholeIndentCm > 0.35) {
+            annotations.add(
+                DimensionAnnotation(
+                    start = Point2D(cx + topHalfWidth, if (construction == ConstructionType.RAGLAN) totalHeightCm else shoulderOuterY),
+                    end = Point2D(cx + halfBody, armholeStartCm),
+                    labelCm = "${f1(armholeIndentCm)} см",
+                    labelStitchesOrRows = "$armholeIndentStsPerSide п.",
+                    orientation = AnnotationOrientation.HORIZONTAL_TOP,
+                    offsetMm = 29f,
+                    prefix = if (construction == ConstructionType.RAGLAN) "Уб. регл." else "Выемка",
+                )
+            )
+        }
         if (construction != ConstructionType.RAGLAN) {
             if (shoulderSlopeRows > 0) {
                 annotations.add(
                     DimensionAnnotation(
-                        start = Point2D(cx + halfBody, shoulderOuterY),
-                        end = Point2D(cx + halfBody, totalHeightCm),
+                        start = Point2D(cx + topHalfWidth, shoulderOuterY),
+                        end = Point2D(cx + halfNeck, totalHeightCm),
                         labelCm = "${f1(shoulderSlopeCm)} см",
                         labelStitchesOrRows = "$shoulderSlopeRows р.",
                         orientation = AnnotationOrientation.VERTICAL_RIGHT,

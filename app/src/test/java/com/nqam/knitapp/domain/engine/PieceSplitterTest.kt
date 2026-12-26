@@ -5,6 +5,7 @@ import com.nqam.knitapp.domain.model.ConstructionType
 import com.nqam.knitapp.domain.model.GarmentGender
 import com.nqam.knitapp.domain.model.Gauge
 import com.nqam.knitapp.domain.model.KnittingMode
+import com.nqam.knitapp.domain.model.MeasurementField
 import com.nqam.knitapp.domain.model.NecklineType
 import com.nqam.knitapp.domain.model.SizePreset
 import com.nqam.knitapp.domain.model.SweaterProject
@@ -95,6 +96,80 @@ class PieceSplitterTest {
         assertEquals(1, p3.seamAllowanceStitches)
         assertEquals(origMax + 4, p1.maxStitches + p2.maxStitches + p3.maxStitches)
         assertEquals(origCastOn + 4, p1.castOnStitches + p2.castOnStitches + p3.castOnStitches)
+    }
+
+    @Test
+    fun `unsplit and split front and back preserve armhole depth and shoulder slope strictly on relevant parts`() {
+        for (construction in listOf(ConstructionType.SET_IN, ConstructionType.DROP_SHOULDER)) {
+            val base = PatternCalculator.calculate(wideProject(construction = construction))
+            for (pieceId in listOf("back", "front")) {
+                val orig = base.basePieces.first { it.id == pieceId }
+                assertTrue(orig.annotations.any { it.field == MeasurementField.ARMHOLE_DEPTH && it.prefix == "Пройма" })
+                assertTrue(orig.annotations.any { it.field == MeasurementField.SHOULDER_SLOPE && it.prefix == "Скос" })
+                if (construction == ConstructionType.SET_IN) {
+                    assertTrue(orig.annotations.any { it.orientation == AnnotationOrientation.HORIZONTAL_TOP && it.prefix == "Выемка" })
+                }
+            }
+        }
+
+        // Case A: SET_IN with cuts inside the armhole curve (12 sts from each side)
+        val baseSetIn = PatternCalculator.calculate(wideProject(construction = ConstructionType.SET_IN))
+        val origBack = baseSetIn.basePieces.first { it.id == "back" }
+        val armholeCut = listOf(12, origBack.maxStitches - 12)
+        val resArmhole = PatternCalculator.calculate(
+            wideProject(
+                construction = ConstructionType.SET_IN,
+                pieceSplitLines = mapOf("back" to armholeCut, "front" to armholeCut),
+            )
+        )
+        val origArmholeSpan = origBack.annotations.first { it.field == MeasurementField.ARMHOLE_DEPTH }.let {
+            it.end.yCm - it.start.yCm
+        }
+        for (pieceId in listOf("back", "front")) {
+            val p1 = resArmhole.pieces.first { it.id == "${pieceId}_part1" }
+            val p2 = resArmhole.pieces.first { it.id == "${pieceId}_part2" }
+            val p3 = resArmhole.pieces.first { it.id == "${pieceId}_part3" }
+
+            // Edge parts have partial armhole depth, no shoulder slope
+            val p1Arm = p1.annotations.firstOrNull { it.field == MeasurementField.ARMHOLE_DEPTH }
+            val p3Arm = p3.annotations.firstOrNull { it.field == MeasurementField.ARMHOLE_DEPTH }
+            assertTrue("${p1.id} should have partial Пройма", p1Arm != null)
+            assertTrue("${p3.id} should have partial Пройма", p3Arm != null)
+            assertTrue("${p1.id} should NOT have Скос", p1.annotations.none { it.field == MeasurementField.SHOULDER_SLOPE })
+            assertTrue("${p3.id} should NOT have Скос", p3.annotations.none { it.field == MeasurementField.SHOULDER_SLOPE })
+
+            // Middle part has remaining armhole depth + full shoulder slope + explicit height
+            val p2Arms = p2.annotations.filter { it.field == MeasurementField.ARMHOLE_DEPTH }
+            assertTrue("${p2.id} should have remaining Пройма", p2Arms.isNotEmpty())
+            assertTrue("${p2.id} should have Скос", p2.annotations.any { it.field == MeasurementField.SHOULDER_SLOPE })
+            assertTrue("${p2.id} should have Высота ч.2", p2.annotations.any { it.prefix == "Высота ч.2" })
+
+            val sumArm = (p1Arm!!.end.yCm - p1Arm.start.yCm) + (p2Arms.first().end.yCm - p2Arms.first().start.yCm)
+            assertEquals(origArmholeSpan, sumArm, 0.25)
+        }
+
+        // Case B: SET_IN with cuts inside the shoulders (55 sts from each side)
+        val shoulderCut = listOf(55, origBack.maxStitches - 55)
+        val resShoulder = PatternCalculator.calculate(
+            wideProject(
+                construction = ConstructionType.SET_IN,
+                pieceSplitLines = mapOf("back" to shoulderCut, "front" to shoulderCut),
+            )
+        )
+        for (pieceId in listOf("back", "front")) {
+            val p1 = resShoulder.pieces.first { it.id == "${pieceId}_part1" }
+            val p2 = resShoulder.pieces.first { it.id == "${pieceId}_part2" }
+            val p3 = resShoulder.pieces.first { it.id == "${pieceId}_part3" }
+
+            assertTrue("${p1.id} should have full Пройма", p1.annotations.any { it.field == MeasurementField.ARMHOLE_DEPTH })
+            assertTrue("${p1.id} should have partial Скос", p1.annotations.any { it.field == MeasurementField.SHOULDER_SLOPE })
+            assertTrue("${p3.id} should have full Пройма", p3.annotations.any { it.field == MeasurementField.ARMHOLE_DEPTH })
+            assertTrue("${p3.id} should have partial Скос", p3.annotations.any { it.field == MeasurementField.SHOULDER_SLOPE })
+
+            assertTrue("${p2.id} should NOT have Пройма", p2.annotations.none { it.field == MeasurementField.ARMHOLE_DEPTH })
+            assertTrue("${p2.id} should have remaining Скос", p2.annotations.any { it.field == MeasurementField.SHOULDER_SLOPE })
+            assertTrue("${p2.id} should have Высота ч.2", p2.annotations.any { it.prefix == "Высота ч.2" })
+        }
     }
 
     @Test
@@ -228,6 +303,9 @@ class PieceSplitterTest {
                     val drawH = piece.maxHeightCm.toFloat() * maxPiecePx
                     val originX = left + (boundsW - drawW) / 2f
                     val originBottomY = top + metrics.padTop + (metrics.availH - drawH) / 2f + drawH
+                    val pieceLeftX = originX
+                    val pieceRightX = originX + drawW
+                    val pieceTopY = originBottomY - drawH
                     fun sx(xCm: Double) = originX + xCm.toFloat() * maxPiecePx
                     fun sy(yCm: Double) = originBottomY - yCm.toFloat() * maxPiecePx
 
@@ -251,26 +329,28 @@ class PieceSplitterTest {
                                 PatternDrawingLayout.placeLabel((x1 + x2) / 2f, ly, pillW, pillH, 0f, pillH + 3f, clipBounds, placed)
                             }
                             AnnotationOrientation.HORIZONTAL_TOP -> {
-                                val ly = (min(y1, y2) - off).coerceAtLeast(top + 36f * eff.coerceAtLeast(0.85f) + pillH / 2f)
+                                val ly = (min(pieceTopY, min(y1, y2)) - off).coerceAtLeast(top + 36f * eff.coerceAtLeast(0.85f) + pillH / 2f)
                                 PatternDrawingLayout.placeLabel((x1 + x2) / 2f, ly, pillW, pillH, 0f, -(pillH + 3f), clipBounds, placed)
                             }
                             AnnotationOrientation.VERTICAL_LEFT -> {
-                                val lx = (min(x1, x2) - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
+                                val refLeftX = min(pieceLeftX, min(x1, x2))
+                                val lx = (refLeftX - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
                                 val segLen = abs(y2 - y1)
                                 val midY = (y1 + y2) / 2f
                                 if (segLen < pillW + 4f) {
-                                    val outerX = (min(x1, x2) - maxLeftOff * eff - 7f * eff).coerceAtLeast(clipBounds.left + pillW + 4f)
+                                    val outerX = (refLeftX - maxLeftOff * eff - 7f * eff).coerceAtLeast(clipBounds.left + pillW + 4f)
                                     PatternDrawingLayout.placeLabel(outerX - pillW / 2f, midY, pillW, pillH, 0f, pillH + 3f, clipBounds, placed)
                                 } else {
                                     PatternDrawingLayout.placeLabel(lx, midY, pillH, pillW, -(pillH + 4f), 0f, clipBounds, placed)
                                 }
                             }
                             AnnotationOrientation.VERTICAL_RIGHT -> {
-                                val lx = (max(x1, x2) + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
+                                val refRightX = max(pieceRightX, max(x1, x2))
+                                val lx = (refRightX + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
                                 val segLen = abs(y2 - y1)
                                 val midY = (y1 + y2) / 2f
                                 if (segLen < pillW + 4f) {
-                                    val outerX = (max(x1, x2) + maxRightOff * eff + 7f * eff).coerceAtMost(clipBounds.right - pillW - 4f)
+                                    val outerX = (refRightX + maxRightOff * eff + 7f * eff).coerceAtMost(clipBounds.right - pillW - 4f)
                                     PatternDrawingLayout.placeLabel(outerX + pillW / 2f, midY, pillW, pillH, 0f, -(pillH + 3f), clipBounds, placed)
                                 } else {
                                     PatternDrawingLayout.placeLabel(lx, midY, pillH, pillW, pillH + 4f, 0f, clipBounds, placed)

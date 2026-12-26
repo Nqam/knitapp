@@ -188,6 +188,9 @@ object PatternDrawingRenderer {
         val drawH = piece.maxHeightCm.toFloat() * pxPerCm
         val originX = bounds.left + (bounds.width() - drawW) / 2f
         val originBottomY = bounds.top + metrics.padTop + (metrics.availH - drawH) / 2f + drawH
+        val pieceLeftX = originX
+        val pieceRightX = originX + drawW
+        val pieceTopY = originBottomY - drawH
 
         fun toScreenX(xCm: Double): Float = originX + (xCm.toFloat() * pxPerCm)
         fun toScreenY(yCm: Double): Float = originBottomY - (yCm.toFloat() * pxPerCm)
@@ -405,7 +408,7 @@ object PatternDrawingRenderer {
                     drawPlacedHorizontalPill(canvas, placed, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP, padH, padV)
                 }
                 AnnotationOrientation.HORIZONTAL_TOP -> {
-                    val ly = (min(y1, y2) - off).coerceAtLeast(bounds.top + 36f * effectiveScale.coerceAtLeast(0.85f) + pillH / 2f)
+                    val ly = (min(pieceTopY, min(y1, y2)) - off).coerceAtLeast(bounds.top + 36f * effectiveScale.coerceAtLeast(0.85f) + pillH / 2f)
                     canvas.drawLine(x1, y1, x1, ly - 3f, lineP)
                     canvas.drawLine(x2, y2, x2, ly - 3f, lineP)
                     canvas.drawLine(x1, ly, x2, ly, lineP)
@@ -423,7 +426,8 @@ object PatternDrawingRenderer {
                     drawPlacedHorizontalPill(canvas, placed, (x1 + x2) / 2f, ly, label, txtP, bgP, lineP, padH, padV)
                 }
                 AnnotationOrientation.VERTICAL_LEFT -> {
-                    val lx = (min(x1, x2) - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
+                    val refLeftX = min(pieceLeftX, min(x1, x2))
+                    val lx = (refLeftX - off).coerceAtLeast(clipBounds.left + pillH / 2f + 2f)
                     val segLen = kotlin.math.abs(y2 - y1)
                     canvas.drawLine(x1, y1, lx - 3f, y1, lineP)
                     canvas.drawLine(x2, y2, lx - 3f, y2, lineP)
@@ -431,7 +435,7 @@ object PatternDrawingRenderer {
                     drawArrowHeads(canvas, lx, y1, lx, y2, lineP, arrowSize)
                     val midY = (y1 + y2) / 2f
                     if (segLen < pillW + 4f) {
-                        val outerX = (min(x1, x2) - maxLeftOff * effectiveScale - 7f * effectiveScale)
+                        val outerX = (refLeftX - maxLeftOff * effectiveScale - 7f * effectiveScale)
                             .coerceAtLeast(clipBounds.left + pillW + 4f)
                         val anchorX = outerX - pillW / 2f
                         val placed = PatternDrawingLayout.placeLabel(
@@ -444,7 +448,14 @@ object PatternDrawingRenderer {
                             clipBounds = clipBounds,
                             placed = placedBoxes,
                         )
-                        canvas.drawLine(lx, midY, placed.box.right, placed.cy, lineP)
+                        val leaderEndX = when {
+                            placed.box.right <= lx -> placed.box.right
+                            placed.box.left >= lx -> placed.box.left
+                            else -> placed.cx
+                        }
+                        if (placed.box.right <= lx || placed.box.left >= lx || placed.movedFromAnchor) {
+                            canvas.drawLine(lx, midY, leaderEndX, placed.cy, lineP)
+                        }
                         drawPlacedHorizontalPill(canvas, placed, lx, midY, label, txtP, bgP, lineP, padH, padV, drawLeader = false)
                     } else {
                         val placed = PatternDrawingLayout.placeLabel(
@@ -461,7 +472,8 @@ object PatternDrawingRenderer {
                     }
                 }
                 AnnotationOrientation.VERTICAL_RIGHT -> {
-                    val lx = (max(x1, x2) + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
+                    val refRightX = max(pieceRightX, max(x1, x2))
+                    val lx = (refRightX + off).coerceAtMost(clipBounds.right - pillH / 2f - 2f)
                     val segLen = kotlin.math.abs(y2 - y1)
                     canvas.drawLine(x1, y1, lx + 3f, y1, lineP)
                     canvas.drawLine(x2, y2, lx + 3f, y2, lineP)
@@ -469,7 +481,7 @@ object PatternDrawingRenderer {
                     drawArrowHeads(canvas, lx, y1, lx, y2, lineP, arrowSize)
                     val midY = (y1 + y2) / 2f
                     if (segLen < pillW + 4f) {
-                        val outerX = (max(x1, x2) + maxRightOff * effectiveScale + 7f * effectiveScale)
+                        val outerX = (refRightX + maxRightOff * effectiveScale + 7f * effectiveScale)
                             .coerceAtMost(clipBounds.right - pillW - 4f)
                         val anchorX = outerX + pillW / 2f
                         val placed = PatternDrawingLayout.placeLabel(
@@ -482,7 +494,14 @@ object PatternDrawingRenderer {
                             clipBounds = clipBounds,
                             placed = placedBoxes,
                         )
-                        canvas.drawLine(lx, midY, placed.box.left, placed.cy, lineP)
+                        val leaderEndX = when {
+                            placed.box.left >= lx -> placed.box.left
+                            placed.box.right <= lx -> placed.box.right
+                            else -> placed.cx
+                        }
+                        if (placed.box.left >= lx || placed.box.right <= lx || placed.movedFromAnchor) {
+                            canvas.drawLine(lx, midY, leaderEndX, placed.cy, lineP)
+                        }
                         drawPlacedHorizontalPill(canvas, placed, lx, midY, label, txtP, bgP, lineP, padH, padV, drawLeader = false)
                     } else {
                         val placed = PatternDrawingLayout.placeLabel(
