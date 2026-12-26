@@ -15,6 +15,7 @@ import com.nqam.knitapp.data.SettingsRepository
 import com.nqam.knitapp.data.UpdateCheckResult
 import com.nqam.knitapp.data.UpdateInstallBus
 import com.nqam.knitapp.domain.engine.PatternCalculator
+import com.nqam.knitapp.domain.engine.PieceSplitter
 import com.nqam.knitapp.domain.engine.SizePresets
 import com.nqam.knitapp.domain.model.BodyMeasurements
 import com.nqam.knitapp.domain.model.CalculatedPattern
@@ -174,6 +175,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMachineVerticalSplitColumn(column: Int?) {
         updateActiveProject { it.copy(machineVerticalSplitColumn = column) }
+    }
+
+    fun addSplitLine(pieceId: String, maxStitches: Int) {
+        updateActiveProject { proj ->
+            val current = proj.pieceSplitLines[pieceId].orEmpty()
+            val newCut = PieceSplitter.suggestNewCutColumn(current, maxStitches)
+            val next = PieceSplitter.sanitizeCuts(current + newCut, maxStitches)
+            proj.copy(pieceSplitLines = proj.pieceSplitLines + (pieceId to next))
+        }
+    }
+
+    fun updateSplitLine(pieceId: String, cutIndex: Int, newStitch: Int, maxStitches: Int) {
+        updateActiveProject { proj ->
+            val current = PieceSplitter.sanitizeCuts(
+                proj.pieceSplitLines[pieceId].orEmpty(),
+                maxStitches,
+            ).toMutableList()
+            if (cutIndex !in current.indices) return@updateActiveProject proj
+            val minAllowed = if (cutIndex > 0) current[cutIndex - 1] + 2 else 1
+            val maxAllowed = if (cutIndex < current.lastIndex) current[cutIndex + 1] - 2 else (maxStitches - 1)
+            val clamped = newStitch.coerceIn(minAllowed, maxAllowed.coerceAtLeast(minAllowed))
+            current[cutIndex] = clamped
+            proj.copy(pieceSplitLines = proj.pieceSplitLines + (pieceId to current))
+        }
+    }
+
+    fun removeSplitLine(pieceId: String, cutIndex: Int) {
+        updateActiveProject { proj ->
+            val current = proj.pieceSplitLines[pieceId].orEmpty().toMutableList()
+            if (cutIndex !in current.indices) return@updateActiveProject proj
+            current.removeAt(cutIndex)
+            val nextMap = if (current.isEmpty()) {
+                proj.pieceSplitLines - pieceId
+            } else {
+                proj.pieceSplitLines + (pieceId to current)
+            }
+            proj.copy(pieceSplitLines = nextMap)
+        }
+    }
+
+    fun clearSplitLines(pieceId: String) {
+        updateActiveProject { proj ->
+            proj.copy(pieceSplitLines = proj.pieceSplitLines - pieceId)
+        }
     }
 
     fun updateGauge(gauge: Gauge) {

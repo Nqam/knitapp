@@ -97,28 +97,24 @@ object PatternPdfGenerator {
             pageNum = drawWarningsPages(doc, pattern, pageNum)
         }
 
-        // 3..N Technical Schematics: one full A4 page per piece with uniform physical scale
-        val mainPieces = pattern.pieces.filter { !it.id.startsWith("collar") }
+        // 3..N Technical Schematics: one full A4 page per piece, maximized individually to fill the page
         val rectW = (PAGE_W - 2 * MARGIN)
         val rectH = (PAGE_H - 40f) - (MARGIN + 48f)
-        val maxMainW = mainPieces.maxOfOrNull { it.maxWidthCm }?.coerceAtLeast(10.0) ?: 50.0
-        val maxMainH = mainPieces.maxOfOrNull { it.maxHeightCm }?.coerceAtLeast(10.0) ?: 60.0
-        val uniformPxPerCm = PatternDrawingLayout.computeUniformPxPerCm(
-            boundsW = rectW,
-            boundsH = rectH,
-            maxPieceW = maxMainW,
-            maxPieceH = maxMainH,
-            textScale = PDF_DRAWING_TEXT_SCALE,
-        )
 
         for (piece in pattern.pieces) {
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
-            val forcedScale = if (piece.id.startsWith("collar")) null else uniformPxPerCm
+            val maxPiecePxPerCm = PatternDrawingLayout.computeUniformPxPerCm(
+                boundsW = rectW,
+                boundsH = rectH,
+                maxPieceW = piece.maxWidthCm,
+                maxPieceH = piece.maxHeightCm,
+                textScale = PDF_DRAWING_TEXT_SCALE,
+            )
             drawSinglePiecePage(
                 canvas = page.canvas,
                 piece = piece,
                 pattern = pattern,
-                forcedPxPerCm = forcedScale,
+                forcedPxPerCm = maxPiecePxPerCm,
                 pageNum = pageNum,
             )
             doc.finishPage(page)
@@ -298,9 +294,10 @@ object PatternPdfGenerator {
             y += lines * 13f + 8f
         }
 
-        if (pattern.hasMachineOversizedPiece && pattern.effectiveMachineSplitColumn != null && y < PAGE_H - 110f) {
-            val splitMsg = "Вертикальное разделение для машины (> 200 п.): после ${pattern.effectiveMachineSplitColumn}-го вертикального ряда — " +
-                "каждая широкая деталь разделена на 2 части и вынесена на отдельные листы чертежей и инструкций."
+        val splitCount = pattern.pieces.count { it.isSplitPart }
+        if (splitCount > 0 && y < PAGE_H - 110f) {
+            val splitMsg = "Разделение деталей на части (+1 п. на шов с каждой стороны отсечения): сформировано $splitCount частей — " +
+                "каждая пронумерованная часть вынесена на отдельный лист чертежа и инструкций."
             val sLines = drawWrappedText(canvas, splitMsg, MARGIN, y, PAGE_W - 2 * MARGIN, valuePaint, 12.5f)
             y += sLines * 12.5f + 6f
         }
@@ -457,7 +454,7 @@ object PatternPdfGenerator {
     ) {
         val qtyStr = if (piece.quantity > 1) " (×${piece.quantity})" else ""
         val scaleNote = if (forcedPxPerCm != null) {
-            "Единый масштаб деталей: 1 см = ${f1(forcedPxPerCm.toDouble())} pt"
+            "Масштаб: 1 см = ${f1(forcedPxPerCm.toDouble())} pt"
         } else {
             "Увеличенный масштаб детали"
         }

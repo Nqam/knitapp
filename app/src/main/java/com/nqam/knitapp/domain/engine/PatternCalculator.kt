@@ -354,86 +354,74 @@ object PatternCalculator {
             }
         }
 
-        val totalAreaStitches = pieces.sumOf { p ->
+        val basePieces = pieces.toList()
+        val totalAreaStitches = basePieces.sumOf { p ->
             (p.maxStitches.toLong() * p.totalRows.toLong() * p.quantity)
         }
 
-        // Vertical splitting strictly for MACHINE mode when any piece exceeds 200 stitches
-        val isMachineOnly = project.knittingMode == KnittingMode.MACHINE
-        val oversizedPieces = if (isMachineOnly) {
-            pieces.filter { it.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES }
-        } else {
-            emptyList()
-        }
-        val hasOversized = oversizedPieces.isNotEmpty()
-        val maxUnSplitSts = oversizedPieces.maxOfOrNull { it.maxStitches } ?: 0
-        val oversizedTitles = oversizedPieces.map { it.title }
-        val effectiveSplitCol: Int?
+        val finalPieces = mutableListOf<PiecePattern>()
+        var anySplit = false
+        val splitSummaries = mutableListOf<String>()
 
-        val finalPieces: List<PiecePattern> = if (hasOversized) {
-            val splitCol = (project.machineVerticalSplitColumn ?: (maxUnSplitSts / 2))
-                .coerceIn(1, (maxUnSplitSts - 1).coerceAtLeast(1))
-            effectiveSplitCol = splitCol
-
-            val expanded = mutableListOf<PiecePattern>()
-            for (piece in pieces) {
-                if (piece.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES) {
-                    val (p1, p2) = PieceSplitter.splitPieceVertically(
-                        piece = piece,
-                        splitColumn = splitCol.coerceIn(1, (piece.maxStitches - 1).coerceAtLeast(1)),
-                        pp = pp,
-                        pr = pr,
-                    )
-                    expanded.add(p1)
-                    expanded.add(p2)
-                } else {
-                    expanded.add(piece)
-                }
+        for (piece in basePieces) {
+            val rawCuts = project.pieceSplitLines[piece.id].orEmpty()
+            val effectiveCuts = if (rawCuts.isEmpty() &&
+                project.pieceSplitLines.isEmpty() &&
+                project.knittingMode == KnittingMode.MACHINE &&
+                project.machineVerticalSplitColumn != null &&
+                piece.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES
+            ) {
+                listOf(project.machineVerticalSplitColumn)
+            } else {
+                rawCuts
             }
+            val sanitized = PieceSplitter.sanitizeCuts(effectiveCuts, piece.maxStitches)
+            if (sanitized.isNotEmpty()) {
+                anySplit = true
+                val parts = PieceSplitter.splitPieceIntoParts(piece, sanitized, pp, pr)
+                finalPieces.addAll(parts)
+                val partsSummary = parts.joinToString(", ") { "Ч.${it.partNumber}: ${it.maxStitches} п." }
+                splitSummaries.add("${piece.title} (${sanitized.joinToString(", ") { "$it п." }}) → $partsSummary")
+            } else {
+                finalPieces.add(piece)
+            }
+        }
 
+        if (anySplit) {
             formulas.add(
                 FormulaEntry(
-                    category = "Разделение полотна (игольница ${PieceSplitter.MACHINE_MAX_NEEDLES} игл)",
-                    title = "Вертикальное разделение широких деталей",
-                    symbolicFormula = "Ч1 = N_разд; Ч2 = Ш_дет - N_разд",
-                    substitutedFormula = "Детали (${oversizedTitles.joinToString(", ")}) разделены после $splitCol-го вертикального ряда",
-                    resultText = "Часть 1: $splitCol п. (${formatNeedleRange(splitCol)}); Часть 2: ${maxUnSplitSts - splitCol} п. (${formatNeedleRange(maxUnSplitSts - splitCol)})",
-                    note = "Вторая часть вынесена на отдельный лист чертежа и таблицы рядов",
+                    category = "Разделение деталей на части",
+                    title = "Вертикальные линии отсечения (+1 п. на шов с каждой стороны)",
+                    symbolicFormula = "Ч_k = (X_k - X_{k-1}) + П_шва (по +1 п. на каждый край отсечения)",
+                    substitutedFormula = splitSummaries.joinToString("; "),
+                    resultText = "Всего деталей к печати/вязанию: ${finalPieces.size} (каждая часть на отдельном листе)",
+                    note = "При сшивании по 1 кромочной/шовной петле уходит в шов с каждой стороны",
                 )
             )
+        }
 
-            if (maxUnSplitSts > PieceSplitter.MACHINE_MAX_NEEDLES * 2) {
+        // Per-piece >200-stitch recommendation warnings
+        for (piece in finalPieces) {
+            if (piece.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES) {
+                val field = if (piece.parentPieceId == "sleeve") {
+                    MeasurementField.UPPER_ARM_WIDTH
+                } else {
+                    MeasurementField.CHEST_WIDTH
+                }
                 warnings.add(
                     FitValidationWarning(
                         severity = WarningSeverity.WARNING,
-                        title = "Ширина детали превышает 400 петель",
-                        message = "Максимальная ширина детали ($maxUnSplitSts п.) превышает суммарную емкость двух половин (2 × ${PieceSplitter.MACHINE_MAX_NEEDLES} игл).",
-                        consequences = "Даже после разделения на 2 части хотя бы одна половина не поместится на стандартную игольницу 200 игл.",
-                        recommendation = "Используйте более крупную пряжу (меньше Пп) или уменьшите свободу облегания.",
-                        affectedFields = listOf(MeasurementField.GAUGE, MeasurementField.CHEST_WIDTH),
-                    )
-                )
-            } else if (expanded.any { it.isSplitPart && it.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES }) {
-                val minValid = (maxUnSplitSts - PieceSplitter.MACHINE_MAX_NEEDLES).coerceAtLeast(1)
-                val maxValid = PieceSplitter.MACHINE_MAX_NEEDLES.coerceAtMost(maxUnSplitSts - 1)
-                warnings.add(
-                    FitValidationWarning(
-                        severity = WarningSeverity.WARNING,
-                        title = "Несбалансированный ряд разделения (> 200 игл)",
-                        message = "После разделения на $splitCol-м ряду одна из частей все еще превышает ${PieceSplitter.MACHINE_MAX_NEEDLES} игл.",
-                        consequences = "Выбранная половина не поместится на игольницу вязальной машины в ${PieceSplitter.MACHINE_MAX_NEEDLES} игл.",
-                        recommendation = "Укажите вертикальный ряд разделения в диапазоне $minValid..$maxValid (оптимально по центру: ${maxUnSplitSts / 2}).",
-                        affectedFields = listOf(MeasurementField.CHEST_WIDTH),
+                        title = "Рекомендуется разделить: ${piece.title} (${piece.maxStitches} п.)",
+                        message = "Ширина детали «${piece.title}» составляет ${piece.maxStitches} п., что превышает ${PieceSplitter.MACHINE_MAX_NEEDLES} петель.",
+                        consequences = "Полотно шире ${PieceSplitter.MACHINE_MAX_NEEDLES} петель не помещается целиком на стандартную игольницу (${PieceSplitter.MACHINE_MAX_NEEDLES} игл) и неудобно для вязания одним полотном.",
+                        recommendation = "Добавьте линию отсечения для «${piece.title}» на предпросмотре чертежа или в панели слева (к каждой отсечённой части автоматически добавится +1 п. на шов).",
+                        affectedFields = listOf(field, MeasurementField.GAUGE),
                     )
                 )
             }
-
-            expanded
-        } else {
-            effectiveSplitCol = null
-            pieces
         }
 
+        val oversizedBase = basePieces.filter { it.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES }
         return CalculatedPattern(
             project = project,
             pieces = finalPieces,
@@ -442,10 +430,11 @@ object PatternCalculator {
             estimatedTotalStitchesArea = totalAreaStitches,
             armholePerimeterCm = armholePerimCm,
             sleeveCapPerimeterCm = capPerimCm,
-            hasMachineOversizedPiece = hasOversized,
-            maxUnSplitWidthStitches = maxUnSplitSts,
-            effectiveMachineSplitColumn = effectiveSplitCol,
-            oversizedPieceTitles = oversizedTitles,
+            hasMachineOversizedPiece = oversizedBase.isNotEmpty(),
+            maxUnSplitWidthStitches = oversizedBase.maxOfOrNull { it.maxStitches } ?: 0,
+            effectiveMachineSplitColumn = null,
+            oversizedPieceTitles = oversizedBase.map { it.title },
+            basePieces = basePieces,
         )
     }
 

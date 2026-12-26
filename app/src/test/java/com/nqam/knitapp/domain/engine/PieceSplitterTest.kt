@@ -13,8 +13,6 @@ import com.nqam.knitapp.drawing.PatternDrawingLayout
 import com.nqam.knitapp.pdf.PatternPdfGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -24,8 +22,8 @@ import kotlin.math.min
 class PieceSplitterTest {
 
     private fun wideProject(
-        mode: KnittingMode,
-        splitColumn: Int? = null,
+        mode: KnittingMode = KnittingMode.MACHINE,
+        pieceSplitLines: Map<String, List<Int>> = emptyMap(),
         construction: ConstructionType = ConstructionType.SET_IN,
         neckline: NecklineType = NecklineType.ROUND,
     ) = SweaterProject(
@@ -38,65 +36,69 @@ class PieceSplitterTest {
         knittingMode = mode,
         gauge = Gauge(stitchesPerCm = 3.8, rowsPerCm = 5.0),
         measurements = SizePresets.measurementsFor(SizePreset.XXXXL, GarmentGender.MALE),
-        machineVerticalSplitColumn = splitColumn,
+        pieceSplitLines = pieceSplitLines,
     )
 
     @Test
-    fun `machine mode splits pieces exceeding 200 stitches into two parts with exact stitch conservation`() {
-        val unsplit = PatternCalculator.calculate(wideProject(KnittingMode.BOTH))
-        assertFalse(unsplit.hasMachineOversizedPiece)
-        assertNull(unsplit.effectiveMachineSplitColumn)
-        val origBack = unsplit.pieces.first { it.id == "back" }
-        assertTrue(origBack.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES)
+    fun `pieces over 200 stitches emit per-piece split recommendations until split`() {
+        val unsplit = PatternCalculator.calculate(wideProject())
+        val back = unsplit.basePieces.first { it.id == "back" }
+        val front = unsplit.basePieces.first { it.id == "front" }
+        assertTrue(back.maxStitches > 200 && front.maxStitches > 200)
+        assertTrue(unsplit.warnings.any { it.title.contains("Рекомендуется разделить: Спинка") })
+        assertTrue(unsplit.warnings.any { it.title.contains("Рекомендуется разделить: Перед") })
 
-        val splitRes = PatternCalculator.calculate(wideProject(KnittingMode.MACHINE))
-        assertTrue(splitRes.hasMachineOversizedPiece)
-        assertEquals(origBack.maxStitches, splitRes.maxUnSplitWidthStitches)
-        assertNotNull(splitRes.effectiveMachineSplitColumn)
-
-        val backP1 = splitRes.pieces.first { it.id == "back_part1" }
-        val backP2 = splitRes.pieces.first { it.id == "back_part2" }
-        val frontP1 = splitRes.pieces.first { it.id == "front_part1" }
-        val frontP2 = splitRes.pieces.first { it.id == "front_part2" }
-
-        assertTrue(backP1.isSplitPart && backP2.isSplitPart)
-        assertTrue(frontP1.isSplitPart && frontP2.isSplitPart)
-        assertEquals(origBack.maxStitches, backP1.maxStitches + backP2.maxStitches)
-        assertEquals(origBack.castOnStitches, backP1.castOnStitches + backP2.castOnStitches)
-        assertTrue(backP1.maxStitches <= PieceSplitter.MACHINE_MAX_NEEDLES)
-        assertTrue(backP2.maxStitches <= PieceSplitter.MACHINE_MAX_NEEDLES)
-        assertTrue(backP1.contourPoints.size >= 4)
-        assertTrue(backP2.contourPoints.size >= 4)
-        assertTrue(backP1.rowTable.isNotEmpty() && backP2.rowTable.isNotEmpty())
-        assertTrue(splitRes.formulas.any { it.title.contains("разделение", ignoreCase = true) })
+        val splitProject = wideProject(
+            pieceSplitLines = mapOf(
+                "back" to listOf(back.maxStitches / 2),
+                "front" to listOf(front.maxStitches / 2),
+            )
+        )
+        val splitRes = PatternCalculator.calculate(splitProject)
+        assertTrue(splitRes.warnings.none { it.title.contains("Рекомендуется разделить") })
     }
 
     @Test
-    fun `hand and universal modes do not split pieces exceeding 200 stitches`() {
-        for (mode in listOf(KnittingMode.HAND, KnittingMode.BOTH)) {
-            val res = PatternCalculator.calculate(wideProject(mode))
-            assertFalse("Mode $mode must not split pieces", res.hasMachineOversizedPiece)
-            assertEquals(3, res.pieces.size)
-            assertTrue(res.pieces.none { it.isSplitPart })
-        }
+    fun `2-part and 3-part splits add +1 seam stitch to each cut edge and number all parts`() {
+        val unsplit = PatternCalculator.calculate(wideProject())
+        val origBack = unsplit.basePieces.first { it.id == "back" }
+        val origMax = origBack.maxStitches
+        val origCastOn = origBack.castOnStitches
+
+        // 2-part split (1 cut): Part 1 gets +1, Part 2 gets +1 => total = orig + 2
+        val cut1 = origMax / 2
+        val twoPartsRes = PatternCalculator.calculate(wideProject(pieceSplitLines = mapOf("back" to listOf(cut1))))
+        val b1 = twoPartsRes.pieces.first { it.id == "back_part1" }
+        val b2 = twoPartsRes.pieces.first { it.id == "back_part2" }
+        assertEquals("Спинка — Часть 1 из 2", b1.title)
+        assertEquals("Спинка — Часть 2 из 2", b2.title)
+        assertEquals(1, b1.partNumber)
+        assertEquals(2, b2.partNumber)
+        assertEquals(2, b1.totalParts)
+        assertEquals(1, b1.seamAllowanceStitches)
+        assertEquals(1, b2.seamAllowanceStitches)
+        assertEquals(origMax + 2, b1.maxStitches + b2.maxStitches)
+        assertEquals(origCastOn + 2, b1.castOnStitches + b2.castOnStitches)
+
+        // 3-part split (2 cuts): Part 1 gets +1, Part 2 gets +2, Part 3 gets +1 => total = orig + 4
+        val c1 = origMax / 3
+        val c2 = (origMax * 2) / 3
+        val threePartsRes = PatternCalculator.calculate(wideProject(pieceSplitLines = mapOf("back" to listOf(c1, c2))))
+        val p1 = threePartsRes.pieces.first { it.id == "back_part1" }
+        val p2 = threePartsRes.pieces.first { it.id == "back_part2" }
+        val p3 = threePartsRes.pieces.first { it.id == "back_part3" }
+        assertEquals("Спинка — Часть 1 из 3", p1.title)
+        assertEquals("Спинка — Часть 2 из 3", p2.title)
+        assertEquals("Спинка — Часть 3 из 3", p3.title)
+        assertEquals(1, p1.seamAllowanceStitches)
+        assertEquals(2, p2.seamAllowanceStitches)
+        assertEquals(1, p3.seamAllowanceStitches)
+        assertEquals(origMax + 4, p1.maxStitches + p2.maxStitches + p3.maxStitches)
+        assertEquals(origCastOn + 4, p1.castOnStitches + p2.castOnStitches + p3.castOnStitches)
     }
 
     @Test
-    fun `custom split column is respected and unbalanced split emits warning`() {
-        val balanced = PatternCalculator.calculate(wideProject(KnittingMode.MACHINE, splitColumn = 180))
-        val backP1 = balanced.pieces.first { it.id == "back_part1" }
-        val backP2 = balanced.pieces.first { it.id == "back_part2" }
-        assertEquals(180, backP1.maxStitches)
-        assertEquals(balanced.maxUnSplitWidthStitches - 180, backP2.maxStitches)
-        assertTrue(balanced.warnings.none { it.title.contains("Несбалансированный") })
-
-        val unbalanced = PatternCalculator.calculate(wideProject(KnittingMode.MACHINE, splitColumn = 210))
-        assertEquals(210, unbalanced.pieces.first { it.id == "back_part1" }.maxStitches)
-        assertTrue(unbalanced.warnings.any { it.title.contains("Несбалансированный") && it.consequences.isNotBlank() })
-    }
-
-    @Test
-    fun `split pieces across all constructions and necklines stay inside A4 PDF bounds without overlaps`() {
+    fun `split 2-part and 3-part pieces with maximized per-piece PDF scaling stay inside A4 bounds without overlaps`() {
         val left = 36f
         val top = 84f
         val right = 559f
@@ -109,19 +111,13 @@ class PieceSplitterTest {
             for (neckline in listOf(NecklineType.ROUND, NecklineType.V_NECK, NecklineType.SQUARE)) {
                 val pattern = PatternCalculator.calculate(
                     wideProject(
-                        mode = KnittingMode.MACHINE,
-                        splitColumn = 140,
+                        pieceSplitLines = mapOf(
+                            "back" to listOf(85, 170),
+                            "front" to listOf(125),
+                        ),
                         construction = construction,
                         neckline = neckline,
                     )
-                )
-                val mainPieces = pattern.pieces.filter { !it.id.startsWith("collar") }
-                val uniformPx = PatternDrawingLayout.computeUniformPxPerCm(
-                    boundsW = boundsW,
-                    boundsH = boundsH,
-                    maxPieceW = mainPieces.maxOf { it.maxWidthCm }.coerceAtLeast(10.0),
-                    maxPieceH = mainPieces.maxOf { it.maxHeightCm }.coerceAtLeast(10.0),
-                    textScale = textScale,
                 )
                 val metrics = PatternDrawingLayout.computeMetrics(boundsW, boundsH, textScale)
                 val eff = metrics.effectiveScale
@@ -131,12 +127,19 @@ class PieceSplitterTest {
 
                 for (piece in pattern.pieces) {
                     assertTrue(piece.contourPoints.size >= 4)
-                    val drawW = piece.maxWidthCm.toFloat() * uniformPx
-                    val drawH = piece.maxHeightCm.toFloat() * uniformPx
+                    val maxPiecePx = PatternDrawingLayout.computeUniformPxPerCm(
+                        boundsW = boundsW,
+                        boundsH = boundsH,
+                        maxPieceW = piece.maxWidthCm,
+                        maxPieceH = piece.maxHeightCm,
+                        textScale = textScale,
+                    )
+                    val drawW = piece.maxWidthCm.toFloat() * maxPiecePx
+                    val drawH = piece.maxHeightCm.toFloat() * maxPiecePx
                     val originX = left + (boundsW - drawW) / 2f
                     val originBottomY = top + metrics.padTop + (metrics.availH - drawH) / 2f + drawH
-                    fun sx(xCm: Double) = originX + xCm.toFloat() * uniformPx
-                    fun sy(yCm: Double) = originBottomY - yCm.toFloat() * uniformPx
+                    fun sx(xCm: Double) = originX + xCm.toFloat() * maxPiecePx
+                    fun sy(yCm: Double) = originBottomY - yCm.toFloat() * maxPiecePx
 
                     val placed = mutableListOf(Box2D(left, top, right, top + 33f * eff.coerceAtLeast(0.85f)))
                     val maxLeftOff = piece.annotations.filter { it.orientation == AnnotationOrientation.VERTICAL_LEFT }.maxOfOrNull { it.offsetMm } ?: 14f

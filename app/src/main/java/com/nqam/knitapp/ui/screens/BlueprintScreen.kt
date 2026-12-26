@@ -46,7 +46,9 @@ fun BlueprintScreen(
     onExportPdf: () -> Unit,
 ) {
     var selectedPieceId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedPiece = pattern.pieces.firstOrNull { it.id == selectedPieceId }
+    var editSplitLinesMode by rememberSaveable { mutableStateOf(true) }
+    val sourcePieces = if (editSplitLinesMode) pattern.basePieces else pattern.pieces
+    val selectedPiece = sourcePieces.firstOrNull { it.id == selectedPieceId }
 
     Column(
         modifier = Modifier
@@ -66,11 +68,28 @@ fun BlueprintScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FilterChip(
+                    selected = editSplitLinesMode,
+                    onClick = {
+                        editSplitLinesMode = true
+                        selectedPieceId = null
+                    },
+                    label = { Text("Разметка отсечений") },
+                )
+                FilterChip(
+                    selected = !editSplitLinesMode,
+                    onClick = {
+                        editSplitLinesMode = false
+                        selectedPieceId = null
+                    },
+                    label = { Text("Готовые части (${pattern.pieces.size})") },
+                )
+                Spacer(Modifier.width(6.dp))
+                FilterChip(
                     selected = selectedPieceId == null,
                     onClick = { selectedPieceId = null },
                     label = { Text("Все детали") },
                 )
-                pattern.pieces.forEach { piece ->
+                sourcePieces.forEach { piece ->
                     FilterChip(
                         selected = selectedPieceId == piece.id,
                         onClick = { selectedPieceId = piece.id },
@@ -132,6 +151,11 @@ fun BlueprintScreen(
                 style = settings.blueprintStyle,
                 unitMode = unitMode,
                 showGrid = settings.showGrid,
+                pieceSplitLines = pattern.project.pieceSplitLines,
+                interactiveSplitEnabled = editSplitLinesMode,
+                useBasePiecesInGrid = editSplitLinesMode,
+                onAddSplitLine = viewModel::addSplitLine,
+                onMoveSplitLine = viewModel::updateSplitLine,
                 modifier = Modifier.fillMaxSize(),
             )
         }

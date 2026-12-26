@@ -30,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
@@ -69,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nqam.knitapp.data.AppSettings
+import com.nqam.knitapp.domain.engine.PieceSplitter
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.ConstructionType
 import com.nqam.knitapp.domain.model.DrawingUnitMode
@@ -167,6 +170,8 @@ fun DesignerScreen(
                     onUnitChange = viewModel::setDrawingUnit,
                     onExportPdf = onExportPdf,
                     onOpenFullBlueprint = onOpenFullBlueprint,
+                    onAddSplitLine = viewModel::addSplitLine,
+                    onMoveSplitLine = viewModel::updateSplitLine,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -195,6 +200,8 @@ fun DesignerScreen(
                         onUnitChange = viewModel::setDrawingUnit,
                         onExportPdf = onExportPdf,
                         onOpenFullBlueprint = onOpenFullBlueprint,
+                        onAddSplitLine = viewModel::addSplitLine,
+                        onMoveSplitLine = viewModel::updateSplitLine,
                         onToggleCollapse = { previewExpanded = false },
                         isCollapsed = false,
                         modifier = Modifier
@@ -295,6 +302,8 @@ fun DesignerScreen(
                         onUnitChange = viewModel::setDrawingUnit,
                         onExportPdf = onExportPdf,
                         onOpenFullBlueprint = onOpenFullBlueprint,
+                        onAddSplitLine = viewModel::addSplitLine,
+                        onMoveSplitLine = viewModel::updateSplitLine,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -479,15 +488,13 @@ private fun DesignerInputPanel(
                 }
             }
 
-            if (proj.knittingMode == KnittingMode.MACHINE && pattern.hasMachineOversizedPiece) {
-                MachineVerticalSplitCard(
-                    maxWidthStitches = pattern.maxUnSplitWidthStitches,
-                    oversizedTitles = pattern.oversizedPieceTitles,
-                    configuredSplitColumn = proj.machineVerticalSplitColumn,
-                    effectiveSplitColumn = pattern.effectiveMachineSplitColumn ?: (pattern.maxUnSplitWidthStitches / 2),
-                    onSplitColumnChange = viewModel::setMachineVerticalSplitColumn,
-                )
-            }
+            PieceSplittingSection(
+                pattern = pattern,
+                pieceSplitLines = proj.pieceSplitLines,
+                onAddSplitLine = viewModel::addSplitLine,
+                onUpdateSplitLine = viewModel::updateSplitLine,
+                onRemoveSplitLine = viewModel::removeSplitLine,
+            )
 
             HorizontalDivider()
 
@@ -670,12 +677,17 @@ private fun DesignerPreviewPane(
     onUnitChange: (DrawingUnitMode) -> Unit,
     onExportPdf: () -> Unit,
     onOpenFullBlueprint: () -> Unit,
+    onAddSplitLine: (pieceId: String, maxStitches: Int) -> Unit,
+    onMoveSplitLine: (pieceId: String, cutIndex: Int, newStitch: Int, maxStitches: Int) -> Unit,
     modifier: Modifier = Modifier,
     onToggleCollapse: (() -> Unit)? = null,
     isCollapsed: Boolean = false,
 ) {
     var warningsExpanded by rememberSaveable { mutableStateOf(false) }
     var warningsHidden by rememberSaveable { mutableStateOf(false) }
+    var selectedPreviewBaseId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedPreviewPiece = pattern.basePieces.firstOrNull { it.id == selectedPreviewBaseId }
+
     Column(modifier = modifier.padding(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -815,7 +827,32 @@ private fun DesignerPreviewPane(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = selectedPreviewPiece == null,
+                onClick = { selectedPreviewBaseId = null },
+                label = { Text("Все детали") },
+            )
+            pattern.basePieces.forEach { basePiece ->
+                val cutsCount = pattern.project.pieceSplitLines[basePiece.id].orEmpty().size
+                val suffix = if (cutsCount > 0) " (${cutsCount + 1} ч.)" else ""
+                FilterChip(
+                    selected = selectedPreviewBaseId == basePiece.id,
+                    onClick = { selectedPreviewBaseId = basePiece.id },
+                    label = { Text("${basePiece.title}$suffix") },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
 
         Card(
             modifier = Modifier
@@ -826,11 +863,16 @@ private fun DesignerPreviewPane(
             Box(modifier = Modifier.fillMaxSize()) {
                 PatternCanvasView(
                     pattern = pattern,
-                    selectedPiece = null,
+                    selectedPiece = selectedPreviewPiece,
                     style = settings.blueprintStyle,
                     unitMode = unitMode,
                     showGrid = settings.showGrid,
                     highlightedField = highlightedField,
+                    pieceSplitLines = pattern.project.pieceSplitLines,
+                    interactiveSplitEnabled = true,
+                    useBasePiecesInGrid = true,
+                    onAddSplitLine = onAddSplitLine,
+                    onMoveSplitLine = onMoveSplitLine,
                     modifier = Modifier.fillMaxSize(),
                 )
                 AssistChip(
@@ -882,113 +924,135 @@ private fun SectionTitle(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MachineVerticalSplitCard(
-    maxWidthStitches: Int,
-    oversizedTitles: List<String>,
-    configuredSplitColumn: Int?,
-    effectiveSplitColumn: Int,
-    onSplitColumnChange: (Int?) -> Unit,
+private fun PieceSplittingSection(
+    pattern: CalculatedPattern,
+    pieceSplitLines: Map<String, List<Int>>,
+    onAddSplitLine: (pieceId: String, maxStitches: Int) -> Unit,
+    onUpdateSplitLine: (pieceId: String, cutIndex: Int, newStitch: Int, maxStitches: Int) -> Unit,
+    onRemoveSplitLine: (pieceId: String, cutIndex: Int) -> Unit,
 ) {
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    var textValue by remember {
-        mutableStateOf((configuredSplitColumn ?: effectiveSplitColumn).toString())
-    }
-    LaunchedEffect(configuredSplitColumn, effectiveSplitColumn) {
-        val target = (configuredSplitColumn ?: effectiveSplitColumn).toString()
-        if (textValue.toIntOrNull() != target.toIntOrNull()) {
-            textValue = target
-        }
-    }
 
-    val part1 = effectiveSplitColumn
-    val part2 = (maxWidthStitches - effectiveSplitColumn).coerceAtLeast(1)
-    val invalidBalance = part1 > 200 || part2 > 200
-
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (invalidBalance) {
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
-            } else {
-                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-            },
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-        ),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoViewRequester),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        SectionTitle("Разделение деталей на части")
+        Text(
+            text = "Добавьте отсечение для любой детали (кнопка на чертеже или ниже). " +
+                "При каждом отсечении добавляется по +1 п. на шов с каждой стороны.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = "Вертикальное разделение полотна (> 200 петель)",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "Детали (${oversizedTitles.joinToString(", ")}, макс. $maxWidthStitches п.) шире игольницы 200 игл. " +
-                    "Укажите номер вертикального ряда, после которого остальные ряды отсекаются во 2-ю часть:",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() }
-                    textValue = filtered
-                    if (filtered.isEmpty()) {
-                        onSplitColumnChange(null)
+            pattern.basePieces.forEach { piece ->
+                val isWide = piece.maxStitches > PieceSplitter.MACHINE_MAX_NEEDLES
+                AssistChip(
+                    onClick = { onAddSplitLine(piece.id, piece.maxStitches) },
+                    leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
+                    label = {
+                        val warn = if (isWide) " !" else ""
+                        Text("+ ${piece.title} (${piece.maxStitches} п.)$warn")
+                    },
+                )
+            }
+        }
+
+        for (piece in pattern.basePieces) {
+            val cuts = PieceSplitter.sanitizeCuts(pieceSplitLines[piece.id].orEmpty(), piece.maxStitches)
+            if (cuts.isEmpty()) continue
+
+            val partsPreview = PieceSplitter.previewPartWidths(piece.maxStitches, cuts)
+            val hasOversizedPart = partsPreview.any { it.totalStitches > PieceSplitter.MACHINE_MAX_NEEDLES }
+
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (hasOversizedPart) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
                     } else {
-                        filtered.toIntOrNull()?.let { col ->
-                            if (col >= 1) onSplitColumnChange(col)
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                    },
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasOversizedPart) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${piece.title} (${partsPreview.size} ч.)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        TextButton(onClick = { onAddSplitLine(piece.id, piece.maxStitches) }) {
+                            Text("+ Линия")
                         }
                     }
-                },
-                label = { Text("Номер вертикального ряда разделения") },
-                suffix = { Text("ряд") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { state ->
-                        if (state.isFocused) {
-                            scope.launch { bringIntoViewRequester.bringIntoView() }
+
+                    cuts.forEachIndexed { idx, cutSts ->
+                        var fieldText by remember(piece.id, idx, cutSts) {
+                            mutableStateOf(cutSts.toString())
                         }
-                    },
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val centerCol = (maxWidthStitches / 2).coerceAtLeast(1)
-                FilterChip(
-                    selected = effectiveSplitColumn == centerCol,
-                    onClick = {
-                        textValue = centerCol.toString()
-                        onSplitColumnChange(centerCol)
-                    },
-                    label = { Text("По центру ($centerCol)") },
-                )
-                if (maxWidthStitches > 200) {
-                    FilterChip(
-                        selected = effectiveSplitColumn == 200,
-                        onClick = {
-                            textValue = "200"
-                            onSplitColumnChange(200)
-                        },
-                        label = { Text("На 200-м ряду") },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = fieldText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    fieldText = digits
+                                    digits.toIntOrNull()?.let { v ->
+                                        onUpdateSplitLine(piece.id, idx, v, piece.maxStitches)
+                                    }
+                                },
+                                label = { Text("Линия ${idx + 1} (петля)") },
+                                suffix = { Text("п.") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { state ->
+                                        if (state.isFocused) {
+                                            scope.launch { bringIntoViewRequester.bringIntoView() }
+                                        }
+                                    },
+                            )
+                            IconButton(onClick = { onRemoveSplitLine(piece.id, idx) }) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить линию")
+                            }
+                        }
+                    }
+
+                    val summaryText = partsPreview.joinToString(" • ") { p ->
+                        val seam = p.leftSeamStitches + p.rightSeamStitches
+                        "№${p.partNumber}: ${p.totalStitches} п. (+$seam ш.)"
+                    }
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hasOversizedPart) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
-            Text(
-                text = "Часть 1 (левая): $part1 п. • Часть 2 (правая): $part2 п. (2-я часть выносится на отдельный лист в PDF)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (invalidBalance) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
-            )
         }
     }
 }

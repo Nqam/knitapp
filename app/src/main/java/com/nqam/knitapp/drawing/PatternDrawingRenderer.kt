@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.nqam.knitapp.domain.engine.PieceSplitter
 import com.nqam.knitapp.domain.model.AnnotationOrientation
 import com.nqam.knitapp.domain.model.CalculatedPattern
 import com.nqam.knitapp.domain.model.DimensionAnnotation
@@ -95,12 +96,15 @@ object PatternDrawingRenderer {
         showGrid: Boolean,
         textScale: Float = 1f,
         highlightedField: MeasurementField? = null,
+        useBasePieces: Boolean = false,
+        pieceSplitLines: Map<String, List<Int>> = emptyMap(),
+        activeDragCut: Pair<String, Int>? = null,
     ) {
         val colors = themeColorsFor(style)
         val bgPaint = Paint().apply { color = colors.background }
         canvas.drawRect(bounds, bgPaint)
 
-        val pieces = pattern.pieces
+        val pieces = if (useBasePieces) pattern.basePieces else pattern.pieces
         if (pieces.isEmpty()) return
 
         val aspect = bounds.width() / bounds.height().coerceAtLeast(1f)
@@ -146,6 +150,8 @@ object PatternDrawingRenderer {
                 textScale = textScale,
                 highlightedField = highlightedField,
                 showMachineNeedles = showMachineNeedles,
+                cutLines = if (useBasePieces) pieceSplitLines[piece.id].orEmpty() else emptyList(),
+                activeDragCutIndex = if (activeDragCut?.first == piece.id) activeDragCut.second else null,
             )
         }
     }
@@ -162,6 +168,8 @@ object PatternDrawingRenderer {
         textScale: Float = 1f,
         highlightedField: MeasurementField? = null,
         showMachineNeedles: Boolean = true,
+        cutLines: List<Int> = emptyList(),
+        activeDragCutIndex: Int? = null,
     ) {
         val colors = themeColorsFor(style)
         if (drawBackground) {
@@ -537,6 +545,104 @@ object PatternDrawingRenderer {
                         padV,
                     )
                 }
+            }
+        }
+
+        // Interactive vertical cut lines, draggable handle buttons & numbered zones
+        val sanitizedCuts = PieceSplitter.sanitizeCuts(cutLines, piece.maxStitches)
+        if (sanitizedCuts.isNotEmpty()) {
+            val cutColor = Color.parseColor("#D84315")
+            val activeCutColor = Color.parseColor("#FF5722")
+            val cutLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cutColor
+                this.style = Paint.Style.STROKE
+                strokeWidth = 2.0f * effectiveScale.coerceAtLeast(0.85f)
+                pathEffect = DashPathEffect(floatArrayOf(6f * effectiveScale, 4f * effectiveScale), 0f)
+            }
+            val activeCutLinePaint = Paint(cutLinePaint).apply {
+                color = activeCutColor
+                strokeWidth = 2.8f * effectiveScale.coerceAtLeast(0.85f)
+            }
+            val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cutColor
+                this.style = Paint.Style.FILL
+            }
+            val activeHandleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = activeCutColor
+                this.style = Paint.Style.FILL
+            }
+            val handleBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                this.style = Paint.Style.STROKE
+                strokeWidth = 1.6f * effectiveScale.coerceAtLeast(0.85f)
+            }
+            val handleIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 8.5f * effectiveScale.coerceAtLeast(0.85f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val zoneTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cutColor
+                textSize = 8.4f * effectiveScale.coerceAtLeast(0.85f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+
+            // Numbered zones with +1 seam stitch indication
+            val partsPreview = PieceSplitter.previewPartWidths(piece.maxStitches, sanitizedCuts)
+            val zoneY = originBottomY - drawH * 0.25f
+            for (part in partsPreview) {
+                val x1 = originX + (part.startBaseStitch.toFloat() / piece.maxStitches.coerceAtLeast(1)) * drawW
+                val x2 = originX + (part.endBaseStitch.toFloat() / piece.maxStitches.coerceAtLeast(1)) * drawW
+                val zx = (x1 + x2) / 2f
+                val zoneLabel = "№${part.partNumber} (${part.totalStitches} п.)"
+                val fm = zoneTextPaint.fontMetrics
+                val zw = zoneTextPaint.measureText(zoneLabel) + 8f
+                val zh = (fm.descent - fm.ascent) + 4f
+                val zr = RectF(zx - zw / 2f, zoneY - zh / 2f, zx + zw / 2f, zoneY + zh / 2f)
+                canvas.drawRoundRect(zr, 4f, 4f, Paint().apply { color = Color.parseColor("#E6FFF3EE") })
+                canvas.drawRoundRect(zr, 4f, 4f, Paint().apply { color = cutColor; this.style = Paint.Style.STROKE; strokeWidth = 0.8f })
+                canvas.drawText(zoneLabel, zx, zoneY - (fm.ascent + fm.descent) / 2f, zoneTextPaint)
+            }
+
+            // Cut lines + draggable buttons + stitch number pill above button
+            val handleY = originBottomY - drawH * 0.72f
+            val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 8.8f * effectiveScale.coerceAtLeast(0.85f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            for ((idx, cutSts) in sanitizedCuts.withIndex()) {
+                val isActive = activeDragCutIndex == idx
+                val cutX = originX + (cutSts.toFloat() / piece.maxStitches.coerceAtLeast(1)) * drawW
+                canvas.drawLine(
+                    cutX,
+                    originBottomY + 4f,
+                    cutX,
+                    originBottomY - drawH - 10f,
+                    if (isActive) activeCutLinePaint else cutLinePaint,
+                )
+
+                val btnW = 24f * effectiveScale.coerceIn(0.85f, 1.3f)
+                val btnH = 16f * effectiveScale.coerceIn(0.85f, 1.3f)
+                val btnRect = RectF(cutX - btnW / 2f, handleY - btnH / 2f, cutX + btnW / 2f, handleY + btnH / 2f)
+                canvas.drawRoundRect(btnRect, btnH / 2f, btnH / 2f, if (isActive) activeHandleFill else handleFill)
+                canvas.drawRoundRect(btnRect, btnH / 2f, btnH / 2f, handleBorder)
+                val hFm = handleIconPaint.fontMetrics
+                canvas.drawText("◀ ▶", cutX, handleY - (hFm.ascent + hFm.descent) / 2f, handleIconPaint)
+
+                // Stitch number pill directly above handle button
+                val pillText = "$cutSts п."
+                val pFm = pillTextPaint.fontMetrics
+                val pw = pillTextPaint.measureText(pillText) + 10f
+                val ph = (pFm.descent - pFm.ascent) + 5f
+                val pillCy = handleY - btnH / 2f - ph / 2f - 4f
+                val pillRect = RectF(cutX - pw / 2f, pillCy - ph / 2f, cutX + pw / 2f, pillCy + ph / 2f)
+                canvas.drawRoundRect(pillRect, 4f, 4f, if (isActive) activeHandleFill else handleFill)
+                canvas.drawRoundRect(pillRect, 4f, 4f, handleBorder)
+                canvas.drawText(pillText, cutX, pillCy - (pFm.ascent + pFm.descent) / 2f, pillTextPaint)
             }
         }
 

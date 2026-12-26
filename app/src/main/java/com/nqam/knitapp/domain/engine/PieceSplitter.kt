@@ -14,263 +14,361 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+data class SplitPartPreviewInfo(
+    val partNumber: Int,
+    val totalParts: Int,
+    val baseStitches: Int,
+    val leftSeamStitches: Int,
+    val rightSeamStitches: Int,
+    val totalStitches: Int,
+    val startBaseStitch: Int,
+    val endBaseStitch: Int,
+)
+
 object PieceSplitter {
 
     const val MACHINE_MAX_NEEDLES = 200
 
     private fun f1(v: Double): String = String.format(Locale.US, "%.1f", v)
 
-    fun splitPieceVertically(
+    fun sanitizeCuts(cutColumns: List<Int>, maxStitches: Int): List<Int> {
+        if (maxStitches < 2) return emptyList()
+        return cutColumns
+            .map { it.coerceIn(1, maxStitches - 1) }
+            .distinct()
+            .sorted()
+    }
+
+    fun suggestNewCutColumn(existingCuts: List<Int>, maxStitches: Int): Int {
+        if (maxStitches < 2) return 1
+        val sorted = sanitizeCuts(existingCuts, maxStitches)
+        val bounds = listOf(0) + sorted + listOf(maxStitches)
+        var bestStart = 0
+        var bestSpan = 0
+        for (i in 0 until bounds.size - 1) {
+            val span = bounds[i + 1] - bounds[i]
+            if (span > bestSpan) {
+                bestSpan = span
+                bestStart = bounds[i]
+            }
+        }
+        return (bestStart + bestSpan / 2).coerceIn(1, maxStitches - 1)
+    }
+
+    fun previewPartWidths(maxStitches: Int, cutColumns: List<Int>): List<SplitPartPreviewInfo> {
+        val sorted = sanitizeCuts(cutColumns, maxStitches)
+        val bounds = listOf(0) + sorted + listOf(maxStitches)
+        val n = bounds.size - 1
+        return (0 until n).map { i ->
+            val leftSeam = if (i > 0) 1 else 0
+            val rightSeam = if (i < n - 1) 1 else 0
+            val baseSts = (bounds[i + 1] - bounds[i]).coerceAtLeast(1)
+            SplitPartPreviewInfo(
+                partNumber = i + 1,
+                totalParts = n,
+                baseStitches = baseSts,
+                leftSeamStitches = leftSeam,
+                rightSeamStitches = rightSeam,
+                totalStitches = baseSts + leftSeam + rightSeam,
+                startBaseStitch = bounds[i],
+                endBaseStitch = bounds[i + 1],
+            )
+        }
+    }
+
+    fun splitPieceIntoParts(
         piece: PiecePattern,
-        splitColumn: Int,
+        cutColumns: List<Int>,
         pp: Double,
         pr: Double,
-    ): Pair<PiecePattern, PiecePattern> {
-        val safeSplitCol = splitColumn.coerceIn(1, (piece.maxStitches - 1).coerceAtLeast(1))
-        val part2MaxSts = (piece.maxStitches - safeSplitCol).coerceAtLeast(1)
-        val xSplitCm = (safeSplitCol / pp).coerceIn(0.5, (piece.maxWidthCm - 0.5).coerceAtLeast(0.5))
-        val part2WidthCm = (piece.maxWidthCm - xSplitCm).coerceAtLeast(0.5)
+    ): List<PiecePattern> {
+        val sortedCuts = sanitizeCuts(cutColumns, piece.maxStitches)
+        if (sortedCuts.isEmpty()) return listOf(piece)
 
-        val leftPoly = clipPolygonHalfPlane(piece.contourPoints, xSplitCm, keepLeft = true)
-        val rightPolyRaw = clipPolygonHalfPlane(piece.contourPoints, xSplitCm, keepLeft = false)
-        val rightPoly = rightPolyRaw.map { it.copy(xCm = (it.xCm - xSplitCm).coerceAtLeast(0.0)) }
+        val boundsSts = listOf(0) + sortedCuts + listOf(piece.maxStitches)
+        val n = boundsSts.size - 1
+        val boundsCm = boundsSts.mapIndexed { idx, sts ->
+            when (idx) {
+                0 -> 0.0
+                boundsSts.lastIndex -> piece.maxWidthCm
+                else -> (sts / pp).coerceIn(0.4, (piece.maxWidthCm - 0.4).coerceAtLeast(0.4))
+            }
+        }
 
-        val seamPoints = leftPoly.filter { abs(it.xCm - xSplitCm) < 1e-3 }
-        val seamMinY = seamPoints.minOfOrNull { it.yCm } ?: 0.0
-        val seamMaxY = seamPoints.maxOfOrNull { it.yCm } ?: piece.maxHeightCm
-        val seamHeightCm = (seamMaxY - seamMinY).coerceAtLeast(0.0)
-        val seamRows = (seamHeightCm * pr).roundToInt().coerceAtLeast(1)
-
-        // Helper: split centered stitch count at xSplitCm preserving exact sum
-        fun splitRowStitches(origSts: Int): Pair<Int, Int> {
-            if (origSts <= 0) return 0 to 0
-            if (origSts >= piece.maxStitches) return safeSplitCol to (origSts - safeSplitCol)
+        // Helper: split centered stitch count across N strips preserving exact base sum + 1 seam stitch per cut edge
+        fun splitRowAllParts(origSts: Int): List<Triple<Int, Int, Int>> {
+            if (origSts <= 0) return List(n) { Triple(0, 0, 0) }
             val halfW = (origSts / pp) / 2.0
             val cx = piece.maxWidthCm / 2.0
-            val leftEdge = (cx - halfW).coerceAtLeast(0.0)
-            val rightEdge = (cx + halfW).coerceAtMost(piece.maxWidthCm)
-            val leftSpanCm = (xSplitCm - leftEdge).coerceIn(0.0, rightEdge - leftEdge)
-            val p1Sts = (leftSpanCm * pp).roundToInt().coerceIn(0, origSts)
-            val p2Sts = (origSts - p1Sts).coerceAtLeast(0)
-            return p1Sts to p2Sts
+            val origLeft = (cx - halfW).coerceAtLeast(0.0)
+            val origRight = (cx + halfW).coerceAtMost(piece.maxWidthCm)
+
+            val rawBase = IntArray(n)
+            var sumBase = 0
+            var widestIdx = 0
+            var widestSpan = -1.0
+
+            for (i in 0 until n) {
+                val xL = boundsCm[i]
+                val xR = boundsCm[i + 1]
+                val overlap = (min(origRight, xR) - max(origLeft, xL)).coerceAtLeast(0.0)
+                if (overlap > widestSpan) {
+                    widestSpan = overlap
+                    widestIdx = i
+                }
+                val sts = if (origSts >= piece.maxStitches) {
+                    boundsSts[i + 1] - boundsSts[i]
+                } else {
+                    (overlap * pp).roundToInt()
+                }
+                rawBase[i] = sts
+                sumBase += sts
+            }
+
+            if (origSts < piece.maxStitches && sumBase != origSts) {
+                rawBase[widestIdx] = (rawBase[widestIdx] + (origSts - sumBase)).coerceAtLeast(0)
+            }
+
+            return (0 until n).map { i ->
+                val base = rawBase[i]
+                if (base <= 0) {
+                    Triple(0, 0, 0)
+                } else {
+                    val leftSeam = if (i > 0 && origLeft < boundsCm[i] - 1e-4) 1 else 0
+                    val rightSeam = if (i < n - 1 && origRight > boundsCm[i + 1] + 1e-4) 1 else 0
+                    Triple(base, leftSeam, rightSeam)
+                }
+            }
         }
 
-        val (p1CastOnSts, p2CastOnSts) = splitRowStitches(piece.castOnStitches)
-        val p1CastOnCm = p1CastOnSts / pp
-        val p2CastOnCm = p2CastOnSts / pp
+        val castOnSplit = splitRowAllParts(piece.castOnStitches)
+        val checkpointsSplit = piece.checkpoints.map { cp -> cp to splitRowAllParts(cp.stitches) }
+        val rowsSplit = piece.rowTable.map { row -> row to splitRowAllParts(row.totalStitches) }
 
-        // Clip internal construction guides
-        val p1Guides = mutableListOf<Pair<Point2D, Point2D>>()
-        val p2Guides = mutableListOf<Pair<Point2D, Point2D>>()
-        for ((a, b) in piece.internalGuides) {
-            val minX = min(a.xCm, b.xCm)
-            val maxX = max(a.xCm, b.xCm)
-            if (minX < xSplitCm - 1e-4) {
-                p1Guides.add(
-                    Point2D(a.xCm.coerceAtMost(xSplitCm), a.yCm) to
-                        Point2D(b.xCm.coerceAtMost(xSplitCm), b.yCm),
-                )
-            }
-            if (maxX > xSplitCm + 1e-4) {
-                p2Guides.add(
-                    Point2D((a.xCm - xSplitCm).coerceAtLeast(0.0), a.yCm) to
-                        Point2D((b.xCm - xSplitCm).coerceAtLeast(0.0), b.yCm),
-                )
-            }
-        }
-        p1Guides.add(Point2D(xSplitCm, seamMinY) to Point2D(xSplitCm, seamMaxY))
-        p2Guides.add(Point2D(0.0, seamMinY) to Point2D(0.0, seamMaxY))
+        val result = ArrayList<PiecePattern>(n)
 
-        // Build clean annotations for Part 1 (left) and Part 2 (right)
-        val p1Annotations = mutableListOf<DimensionAnnotation>(
-            DimensionAnnotation(
-                start = Point2D(max(0.0, xSplitCm - p1CastOnCm), 0.0),
-                end = Point2D(xSplitCm, 0.0),
-                labelCm = "${f1(p1CastOnCm)} см",
-                labelStitchesOrRows = "$p1CastOnSts п.",
-                labelNeedles = formatNeedleRange(p1CastOnSts),
-                orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
-                offsetMm = 14f,
-                prefix = "Низ ч.1",
-            ),
-            DimensionAnnotation(
-                start = Point2D(0.0, piece.maxHeightCm * 0.48),
-                end = Point2D(xSplitCm, piece.maxHeightCm * 0.48),
-                labelCm = "${f1(xSplitCm)} см",
-                labelStitchesOrRows = "$safeSplitCol п.",
-                labelNeedles = formatNeedleRange(safeSplitCol),
-                orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
-                prefix = "Шир. ч.1",
-            ),
-            DimensionAnnotation(
-                start = Point2D(xSplitCm, seamMinY),
-                end = Point2D(xSplitCm, seamMaxY),
-                labelCm = "${f1(seamHeightCm)} см",
-                labelStitchesOrRows = "$seamRows р.",
-                orientation = AnnotationOrientation.VERTICAL_RIGHT,
-                offsetMm = 14f,
-                prefix = "Шов разд.",
-            ),
-        )
-        for (ann in piece.annotations) {
-            if (ann.orientation == AnnotationOrientation.VERTICAL_LEFT) {
-                p1Annotations.add(
-                    ann.copy(
-                        start = Point2D(0.0, ann.start.yCm),
-                        end = Point2D(0.0, ann.end.yCm),
+        for (i in 0 until n) {
+            val partNumber = i + 1
+            val hasLeftSeam = i > 0
+            val hasRightSeam = i < n - 1
+            val leftSeamSts = if (hasLeftSeam) 1 else 0
+            val rightSeamSts = if (hasRightSeam) 1 else 0
+            val totalSeamSts = leftSeamSts + rightSeamSts
+            val leftSeamCm = leftSeamSts / pp
+            val rightSeamCm = rightSeamSts / pp
+
+            val xLeftCm = boundsCm[i]
+            val xRightCm = boundsCm[i + 1]
+            val baseSpanCm = (xRightCm - xLeftCm).coerceAtLeast(0.4)
+            val partWidthCm = baseSpanCm + leftSeamCm + rightSeamCm
+
+            // Clip polygon to [xLeftCm .. xRightCm]
+            var clipped = piece.contourPoints
+            if (hasLeftSeam) {
+                clipped = clipPolygonHalfPlane(clipped, xLeftCm, keepLeft = false)
+            }
+            if (hasRightSeam) {
+                clipped = clipPolygonHalfPlane(clipped, xRightCm, keepLeft = true)
+            }
+            val localPoly = clipped.map { pt ->
+                val localX = when {
+                    hasLeftSeam && abs(pt.xCm - xLeftCm) < 1e-3 -> 0.0
+                    hasRightSeam && abs(pt.xCm - xRightCm) < 1e-3 -> partWidthCm
+                    else -> ((pt.xCm - xLeftCm) + leftSeamCm).coerceIn(0.0, partWidthCm)
+                }
+                pt.copy(xCm = localX)
+            }
+
+            // Seam height on left/right cut edges
+            val leftSeamPts = if (hasLeftSeam) localPoly.filter { it.xCm < 1e-3 } else emptyList()
+            val leftSeamMinY = leftSeamPts.minOfOrNull { it.yCm } ?: 0.0
+            val leftSeamMaxY = leftSeamPts.maxOfOrNull { it.yCm } ?: piece.maxHeightCm
+            val leftSeamHeightCm = (leftSeamMaxY - leftSeamMinY).coerceAtLeast(0.0)
+            val leftSeamRows = (leftSeamHeightCm * pr).roundToInt().coerceAtLeast(1)
+
+            val rightSeamPts = if (hasRightSeam) localPoly.filter { abs(it.xCm - partWidthCm) < 1e-3 } else emptyList()
+            val rightSeamMinY = rightSeamPts.minOfOrNull { it.yCm } ?: 0.0
+            val rightSeamMaxY = rightSeamPts.maxOfOrNull { it.yCm } ?: piece.maxHeightCm
+            val rightSeamHeightCm = (rightSeamMaxY - rightSeamMinY).coerceAtLeast(0.0)
+            val rightSeamRows = (rightSeamHeightCm * pr).roundToInt().coerceAtLeast(1)
+
+            // Clip internal horizontal guides & add seam allowance guides
+            val guides = mutableListOf<Pair<Point2D, Point2D>>()
+            for ((a, b) in piece.internalGuides) {
+                val minX = min(a.xCm, b.xCm)
+                val maxX = max(a.xCm, b.xCm)
+                val overlapL = max(minX, xLeftCm)
+                val overlapR = min(maxX, xRightCm)
+                if (overlapR > overlapL + 1e-3) {
+                    guides.add(
+                        Point2D(overlapL - xLeftCm + leftSeamCm, a.yCm) to
+                            Point2D(overlapR - xLeftCm + leftSeamCm, b.yCm),
+                    )
+                }
+            }
+            if (hasLeftSeam) {
+                guides.add(Point2D(leftSeamCm, leftSeamMinY) to Point2D(leftSeamCm, leftSeamMaxY))
+            }
+            if (hasRightSeam) {
+                guides.add(Point2D(partWidthCm - rightSeamCm, rightSeamMinY) to Point2D(partWidthCm - rightSeamCm, rightSeamMaxY))
+            }
+
+            val baseMaxSts = (boundsSts[i + 1] - boundsSts[i]).coerceAtLeast(1)
+            val finalMaxSts = baseMaxSts + totalSeamSts
+
+            val (cBase, cL, cR) = castOnSplit[i]
+            val pCastOnSts = cBase + cL + cR
+            val pCastOnCm = pCastOnSts / pp
+
+            // Clean non-overlapping annotations for this numbered part
+            val annotations = mutableListOf<DimensionAnnotation>(
+                DimensionAnnotation(
+                    start = Point2D(if (hasLeftSeam) 0.0 else max(0.0, partWidthCm - pCastOnCm), 0.0),
+                    end = Point2D(if (hasLeftSeam) min(partWidthCm, pCastOnCm) else partWidthCm, 0.0),
+                    labelCm = "${f1(pCastOnCm)} см",
+                    labelStitchesOrRows = "$pCastOnSts п.",
+                    labelNeedles = formatNeedleRange(pCastOnSts),
+                    orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
+                    offsetMm = 14f,
+                    prefix = "Низ ч.$partNumber",
+                ),
+                DimensionAnnotation(
+                    start = Point2D(0.0, piece.maxHeightCm * 0.48),
+                    end = Point2D(partWidthCm, piece.maxHeightCm * 0.48),
+                    labelCm = "${f1(partWidthCm)} см",
+                    labelStitchesOrRows = "$finalMaxSts п.",
+                    labelNeedles = formatNeedleRange(finalMaxSts),
+                    orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
+                    prefix = "Шир. ч.$partNumber",
+                ),
+            )
+
+            if (!hasLeftSeam) {
+                for (ann in piece.annotations) {
+                    if (ann.orientation == AnnotationOrientation.VERTICAL_LEFT) {
+                        annotations.add(
+                            ann.copy(
+                                start = Point2D(0.0, ann.start.yCm),
+                                end = Point2D(0.0, ann.end.yCm),
+                            )
+                        )
+                    }
+                }
+            } else {
+                annotations.add(
+                    DimensionAnnotation(
+                        start = Point2D(0.0, leftSeamMinY),
+                        end = Point2D(0.0, leftSeamMaxY),
+                        labelCm = "${f1(leftSeamHeightCm)} см",
+                        labelStitchesOrRows = "$leftSeamRows р.",
+                        orientation = AnnotationOrientation.VERTICAL_LEFT,
+                        offsetMm = 14f,
+                        prefix = "Шов Л (+1п)",
                     )
                 )
             }
-        }
 
-        val p2Annotations = mutableListOf<DimensionAnnotation>(
-            DimensionAnnotation(
-                start = Point2D(0.0, 0.0),
-                end = Point2D(min(part2WidthCm, p2CastOnCm), 0.0),
-                labelCm = "${f1(p2CastOnCm)} см",
-                labelStitchesOrRows = "$p2CastOnSts п.",
-                labelNeedles = formatNeedleRange(p2CastOnSts),
-                orientation = AnnotationOrientation.HORIZONTAL_BOTTOM,
-                offsetMm = 14f,
-                prefix = "Низ ч.2",
-            ),
-            DimensionAnnotation(
-                start = Point2D(0.0, piece.maxHeightCm * 0.48),
-                end = Point2D(part2WidthCm, piece.maxHeightCm * 0.48),
-                labelCm = "${f1(part2WidthCm)} см",
-                labelStitchesOrRows = "$part2MaxSts п.",
-                labelNeedles = formatNeedleRange(part2MaxSts),
-                orientation = AnnotationOrientation.INTERNAL_HORIZONTAL,
-                prefix = "Шир. ч.2",
-            ),
-            DimensionAnnotation(
-                start = Point2D(0.0, seamMinY),
-                end = Point2D(0.0, seamMaxY),
-                labelCm = "${f1(seamHeightCm)} см",
-                labelStitchesOrRows = "$seamRows р.",
-                orientation = AnnotationOrientation.VERTICAL_LEFT,
-                offsetMm = 14f,
-                prefix = "Шов разд.",
-            ),
-        )
-        for (ann in piece.annotations) {
-            if (ann.orientation == AnnotationOrientation.VERTICAL_RIGHT) {
-                p2Annotations.add(
-                    ann.copy(
-                        start = Point2D(part2WidthCm, ann.start.yCm),
-                        end = Point2D(part2WidthCm, ann.end.yCm),
+            if (!hasRightSeam) {
+                for (ann in piece.annotations) {
+                    if (ann.orientation == AnnotationOrientation.VERTICAL_RIGHT) {
+                        annotations.add(
+                            ann.copy(
+                                start = Point2D(partWidthCm, ann.start.yCm),
+                                end = Point2D(partWidthCm, ann.end.yCm),
+                            )
+                        )
+                    }
+                }
+            } else {
+                annotations.add(
+                    DimensionAnnotation(
+                        start = Point2D(partWidthCm, rightSeamMinY),
+                        end = Point2D(partWidthCm, rightSeamMaxY),
+                        labelCm = "${f1(rightSeamHeightCm)} см",
+                        labelStitchesOrRows = "$rightSeamRows р.",
+                        orientation = AnnotationOrientation.VERTICAL_RIGHT,
+                        offsetMm = 14f,
+                        prefix = "Шов П (+1п)",
                     )
                 )
             }
-        }
 
-        // Split checkpoints and row table
-        val p1Checkpoints = mutableListOf<ControlCheckpoint>()
-        val p2Checkpoints = mutableListOf<ControlCheckpoint>()
-        for (cp in piece.checkpoints) {
-            val (s1, s2) = splitRowStitches(cp.stitches)
-            p1Checkpoints.add(cp.copy(widthCm = s1 / pp, stitches = s1, needleRange = formatNeedleRange(s1)))
-            p2Checkpoints.add(cp.copy(widthCm = s2 / pp, stitches = s2, needleRange = formatNeedleRange(s2)))
-        }
+            val partCheckpoints = checkpointsSplit.map { (cp, triples) ->
+                val (b, l, r) = triples[i]
+                val total = b + l + r
+                cp.copy(widthCm = total / pp, stitches = total, needleRange = formatNeedleRange(total))
+            }
 
-        val p1Rows = mutableListOf<RowInstruction>()
-        val p2Rows = mutableListOf<RowInstruction>()
-        for (row in piece.rowTable) {
-            val (s1, s2) = splitRowStitches(row.totalStitches)
-            p1Rows.add(
+            val seamNoteShort = buildString {
+                if (hasLeftSeam && hasRightSeam) append("+1 п. слева и +1 п. справа на шов")
+                else if (hasLeftSeam) append("+1 п. слева на шов")
+                else if (hasRightSeam) append("+1 п. справа на шов")
+            }
+
+            val partRows = rowsSplit.map { (row, triples) ->
+                val (b, l, r) = triples[i]
+                val total = b + l + r
+                val seamInfo = if (l + r > 0) " (вкл. +${l + r} п. шов)" else ""
                 row.copy(
-                    widthCm = s1 / pp,
-                    totalStitches = s1,
-                    needleRange = formatNeedleRange(s1),
-                    machineAction = if (row.rowNumber == 1) {
-                        "Набрать $s1 п. (${formatNeedleRange(s1)}); правый край — вертикальный шов разделения"
+                    widthCm = total / pp,
+                    totalStitches = total,
+                    needleRange = formatNeedleRange(total),
+                    handAction = if (row.rowNumber == 1) {
+                        "Набрать $total п.$seamInfo; $seamNoteShort"
                     } else {
-                        "${row.machineAction} (часть 1: $s1 п.)"
+                        "${row.handAction} (ч.$partNumber: $total п.)"
+                    },
+                    machineAction = if (row.rowNumber == 1) {
+                        "Набрать $total п. (${formatNeedleRange(total)})$seamInfo; $seamNoteShort"
+                    } else {
+                        "${row.machineAction} (ч.$partNumber: $total п.)"
                     },
                 )
+            }
+
+            val rangeDesc = "петли ${boundsSts[i]}..${boundsSts[i + 1]} (база $baseMaxSts п. + $totalSeamSts п. на шов = $finalMaxSts п.)"
+            val headerStep = ShapingStep(
+                startRow = 1,
+                endRow = 1,
+                everyNRows = 1,
+                repeatCount = 1,
+                stitchesPerAction = finalMaxSts,
+                isIncrease = false,
+                bothSides = false,
+                handText = "Часть $partNumber из $n: $rangeDesc. $seamNoteShort.",
+                machineText = "Часть $partNumber из $n ($rangeDesc, ${formatNeedleRange(finalMaxSts)}). $seamNoteShort для сшивания соседних частей.",
             )
-            p2Rows.add(
-                row.copy(
-                    widthCm = s2 / pp,
-                    totalStitches = s2,
-                    needleRange = formatNeedleRange(s2),
-                    machineAction = if (row.rowNumber == 1) {
-                        "Набрать $s2 п. (${formatNeedleRange(s2)}); левый край — вертикальный шов разделения"
-                    } else {
-                        "${row.machineAction} (часть 2: $s2 п.)"
-                    },
+
+            result.add(
+                piece.copy(
+                    id = "${piece.id}_part$partNumber",
+                    title = "${piece.title} — Часть $partNumber из $n",
+                    maxWidthCm = partWidthCm,
+                    castOnStitches = pCastOnSts,
+                    maxStitches = finalMaxSts,
+                    castOnNeedles = formatNeedleRange(pCastOnSts),
+                    contourPoints = localPoly,
+                    internalGuides = guides,
+                    annotations = annotations,
+                    shapingSteps = listOf(headerStep) + piece.shapingSteps,
+                    rowTable = partRows,
+                    checkpoints = partCheckpoints,
+                    summaryNotes = listOf(
+                        "Часть $partNumber из $n ($rangeDesc)",
+                        "Набор: $pCastOnSts п. (${formatNeedleRange(pCastOnSts)}), макс. $finalMaxSts п.",
+                        "Компенсация шва: $seamNoteShort",
+                    ),
+                    highlightTargets = emptyMap(),
+                    isSplitPart = true,
+                    parentPieceId = piece.id,
+                    partNumber = partNumber,
+                    totalParts = n,
+                    seamAllowanceStitches = totalSeamSts,
                 )
             )
         }
 
-        val p1HeaderStep = ShapingStep(
-            startRow = 1,
-            endRow = 1,
-            everyNRows = 1,
-            repeatCount = 1,
-            stitchesPerAction = safeSplitCol,
-            isIncrease = false,
-            bothSides = false,
-            handText = "Левая часть после вертикального разделения (ширина $safeSplitCol п., правый край — шов).",
-            machineText = "Вертикальное разделение после $safeSplitCol-го ряда: вязать левую часть (макс. $safeSplitCol п., ${formatNeedleRange(safeSplitCol)}). Правый край — прямой вертикальный шов (+1 кромочная для сшивания).",
-        )
-        val p2HeaderStep = ShapingStep(
-            startRow = 1,
-            endRow = 1,
-            everyNRows = 1,
-            repeatCount = 1,
-            stitchesPerAction = part2MaxSts,
-            isIncrease = false,
-            bothSides = false,
-            handText = "Правая отсечённая часть (ширина $part2MaxSts п., левый край — шов).",
-            machineText = "Отсечённая 2-я часть после $safeSplitCol-го вертикального ряда: вязать правую часть (макс. $part2MaxSts п., ${formatNeedleRange(part2MaxSts)}). Левый край — прямой вертикальный шов (+1 кромочная для сшивания с 1-й частью).",
-        )
-
-        val part1 = piece.copy(
-            id = "${piece.id}_part1",
-            title = "${piece.title} — Часть 1 (левая)",
-            maxWidthCm = xSplitCm,
-            castOnStitches = p1CastOnSts,
-            maxStitches = safeSplitCol,
-            castOnNeedles = formatNeedleRange(p1CastOnSts),
-            contourPoints = leftPoly,
-            internalGuides = p1Guides,
-            annotations = p1Annotations,
-            shapingSteps = listOf(p1HeaderStep) + piece.shapingSteps,
-            rowTable = p1Rows,
-            checkpoints = p1Checkpoints,
-            summaryNotes = listOf(
-                "Часть 1 из 2 (до $safeSplitCol-го вертикального ряда включительно)",
-                "Набор: $p1CastOnSts п. (${formatNeedleRange(p1CastOnSts)}), макс. $safeSplitCol п.",
-                "Правый вертикальный край сшивается со 2-й частью матрасным или кеттельным швом",
-            ),
-            highlightTargets = emptyMap(),
-            isSplitPart = true,
-        )
-
-        val part2 = piece.copy(
-            id = "${piece.id}_part2",
-            title = "${piece.title} — Часть 2 (правая)",
-            maxWidthCm = part2WidthCm,
-            castOnStitches = p2CastOnSts,
-            maxStitches = part2MaxSts,
-            castOnNeedles = formatNeedleRange(p2CastOnSts),
-            contourPoints = rightPoly,
-            internalGuides = p2Guides,
-            annotations = p2Annotations,
-            shapingSteps = listOf(p2HeaderStep) + piece.shapingSteps,
-            rowTable = p2Rows,
-            checkpoints = p2Checkpoints,
-            summaryNotes = listOf(
-                "Часть 2 из 2 (ряды, отсечённые после $safeSplitCol-го вертикального ряда)",
-                "Набор: $p2CastOnSts п. (${formatNeedleRange(p2CastOnSts)}), макс. $part2MaxSts п.",
-                "Левый вертикальный край сшивается с 1-й частью матрасным или кеттельным швом",
-            ),
-            highlightTargets = emptyMap(),
-            isSplitPart = true,
-        )
-
-        return part1 to part2
+        return result
     }
 
     private fun clipPolygonHalfPlane(
@@ -304,7 +402,6 @@ object PieceSplitter {
             prevIn = currIn
         }
 
-        // Deduplicate consecutive near-identical vertices
         val dedup = ArrayList<Point2D>(output.size)
         for (pt in output) {
             val last = dedup.lastOrNull()
